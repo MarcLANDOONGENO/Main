@@ -8,7 +8,8 @@
     "start": "node server.js",
     "ajouter-utilisateur": "node scripts/ajouter-utilisateur.js",
     "test": "node scripts/test.js",
-    "reinitialiser-2fa": "node scripts/reinitialiser-2fa.js"
+    "reinitialiser-2fa": "node scripts/reinitialiser-2fa.js",
+    "sauvegarde-nuit": "node scripts/sauvegarde-nuit.js"
   },
   "engines": {
     "node": ">=20"

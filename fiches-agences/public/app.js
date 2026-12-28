@@ -208,16 +208,30 @@ let moi={utilisateur:'',role:'lecteur'};
 const ROLE_NOM={admin:'administrateur',editeur:'éditeur',lecteur:'lecteur'};
 function peutEcrire(){return moi.role==='admin'||moi.role==='editeur'}
 function peutRetirer(d){return moi.role==='admin'||(moi.role==='editeur'&&d.ajoutePar===moi.utilisateur)}
-function connecte(j){moi={utilisateur:j.utilisateur,role:j.role||'lecteur'};$('#who').textContent='('+j.utilisateur+', '+ROLE_NOM[moi.role]+')';appliquerRole();renderForm();if(moi.role==='admin')chargerComptes()}
+function connecte(j){moi={utilisateur:j.utilisateur,role:j.role||'lecteur'};$('#who').textContent='('+j.utilisateur+', '+ROLE_NOM[moi.role]+')';appliquerRole();renderForm();if(moi.role==='admin'){chargerComptes();etatNuit()}}
 function appliquerRole(){
  const ro=!peutEcrire();
  document.body.classList.toggle('ro',ro);
  $('#form').querySelectorAll('input,select,textarea').forEach(e=>{e.disabled=ro});
  $('#save').hidden=ro;$('#new').hidden=ro;
  $('#del').hidden=moi.role!=='admin'||$('#confirm').classList.contains('on');
- $('#dl').hidden=moi.role!=='admin';
+ $('#dl').hidden=moi.role!=='admin';if(moi.role!=='admin')$('#nuit').hidden=true;
  $('#comptes').hidden=moi.role!=='admin';
  if(ro)setMsg('Consultation seulement (rôle lecteur).');
+}
+
+// ---- Sauvegardes de nuit sur le VPS (administrateur) ----
+async function etatNuit(){
+ const el=$('#nuit');
+ try{
+  const l=await api('GET','/api/sauvegardes-nuit');
+  el.hidden=false;
+  if(!l.length){el.textContent='Aucune sauvegarde de nuit sur le VPS pour l’instant.';el.classList.add('alerte');return}
+  const h=(Date.now()-l[0].quand)/3600000;
+  const d=new Date(l[0].quand).toLocaleString('fr-FR',{weekday:'long',day:'numeric',month:'long',hour:'2-digit',minute:'2-digit'});
+  el.textContent=h>36?`Attention : la dernière sauvegarde de nuit date du ${d}. Vérifiez le minuteur sur le VPS.`:`Dernière sauvegarde de nuit : ${d} (${l.length} conservée${l.length>1?'s':''}).`;
+  el.classList.toggle('alerte',h>36);
+ }catch{el.hidden=true}
 }
 
 // ---- Comptes (administrateur) ----

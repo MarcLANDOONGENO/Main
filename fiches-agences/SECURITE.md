@@ -28,6 +28,7 @@ Le test automatique (`npm test`) couvre ces protections : blocage après 10 essa
 
 - **Trois rôles.** Administrateur : tout. Éditeur : créer et modifier les fiches, joindre des pièces, retirer celles qu'il a ajoutées. Lecteur : consulter. Le serveur vérifie le rôle à chaque action ; la page masque seulement les boutons. Il reste toujours au moins un administrateur, et personne ne peut supprimer son propre compte. Les créations, changements de rôle et suppressions de comptes sont journalisés.
 - **Chiffrement AES-256-GCM** des fiches dans la base et de chaque document sur le disque. Un document arrivé sur le serveur reste en mémoire jusqu'à ce qu'il soit chiffré : il n'est jamais écrit en clair. Chaque contenu chiffré est lié à sa fiche ou à son document : un fichier échangé ou modifié est refusé.
+- **Sauvegarde de nuit sur le VPS** (minuteur systemd, 2 h 30) : archive chiffrée identique à celle téléchargée, lisible par le seul service, conservée 30 jours (toujours au moins les 3 dernières). Elle ne se fait pas si le disque risque d'être plein. Testée pendant que le serveur tourne. Elle ne protège pas d'une perte du VPS : c'est le rôle de la copie sur l'ordinateur.
 - **Sauvegardes chiffrées** : l'archive ZIP ne contient plus rien en clair. `sauvegarde/dechiffrer-sauvegarde.js` la remet en clair sur votre ordinateur, avec la clé.
 - **Données existantes** chiffrées automatiquement au premier démarrage, puis la base est compactée pour effacer les anciennes pages en clair.
 

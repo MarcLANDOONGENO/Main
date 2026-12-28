@@ -92,6 +92,8 @@ body.ro .up,body.ro [data-add],body.ro [data-rm]{display:none}
 .badge{font-size:12px;font-weight:600;padding:2px 8px;border-radius:999px;background:var(--soft);color:var(--mut)}
 .badge.on{background:#d9f2e3;color:#0d5a2c}
 #secerr{color:#c4341b;font-size:14px;margin:0;min-height:1em}
+.nuit{align-self:center;font-size:14px;max-width:46ch}
+.nuit.alerte{font-weight:600;color:#7a1d0c;background:#fff1ec;padding:6px 10px;border-radius:8px}
 .confirm{display:none}.confirm.on{display:inline-flex;gap:8px}
 @media(prefers-reduced-motion:no-preference){.card{transition:border-color .15s}}
 </style>
@@ -101,7 +103,7 @@ body.ro .up,body.ro [data-add],body.ro [data-rm]{display:none}
 <h1>Fiches agences partenaires</h1>
 <p>Une fiche par agence, remplie par l’équipe KangaPlace pendant la visite ou l’appel. Elle prépare le contrat (modèle A ou B), l’inscription chez le prestataire de paiement et l’ouverture des comptes.</p>
 <div class="figs" id="figs"></div>
-<div class="tools"><a href="/api/sauvegarde" id="dl">Télécharger la sauvegarde (ZIP)</a><button type="button" id="mesec">Ma sécurité</button><button type="button" id="logout">Se déconnecter <span id="who"></span></button></div>
+<div class="tools"><a href="/api/sauvegarde" id="dl">Télécharger la sauvegarde (ZIP)</a><span id="nuit" class="nuit" hidden></span><button type="button" id="mesec">Ma sécurité</button><button type="button" id="logout">Se déconnecter <span id="who"></span></button></div>
 </div></header>
 <div id="login"><form id="lform">
 <h1>KangaPlace</h1><p style="margin:0">Fiches agences partenaires. Connectez-vous pour continuer.</p>

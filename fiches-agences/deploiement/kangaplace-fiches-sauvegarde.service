@@ -1,0 +1,39 @@
+# /etc/systemd/system/kangaplace-fiches-sauvegarde.service
+# Lancé chaque nuit par kangaplace-fiches-sauvegarde.timer.
+[Unit]
+Description=KangaPlace - sauvegarde de nuit des fiches agences
+After=network.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/node scripts/sauvegarde-nuit.js
+Nice=10
+IOSchedulingClass=idle
+User=kangaplace
+WorkingDirectory=/opt/kangaplace-fiches
+Environment=NODE_ENV=production
+# Durcissement : le service ne peut écrire que dans son dossier de données.
+UMask=0077
+NoNewPrivileges=true
+PrivateTmp=true
+PrivateDevices=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/var/lib/kangaplace-fiches
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectKernelLogs=true
+ProtectControlGroups=true
+ProtectClock=true
+ProtectHostname=true
+RestrictNamespaces=true
+RestrictRealtime=true
+RestrictSUIDSGID=true
+LockPersonality=true
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+CapabilityBoundingSet=
+AmbientCapabilities=
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+SystemCallFilter=~@privileged @resources
+

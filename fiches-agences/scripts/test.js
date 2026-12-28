@@ -261,6 +261,40 @@ const json = { 'Content-Type': 'application/json' };
     assert.ok(fiches.some((f) => f.nif === 'A1234567Z'), 'fiches remises en clair');
     assert.ok(fs.readFileSync(path.join(sortie, 'Trans Kasaï', 'pid - carte-identite.pdf'), 'utf8').includes('P00000000'), 'document remis en clair');
 
+    // --- Sauvegarde de nuit sur le VPS ---
+    const nuit = path.join(tmp, 'sauvegardes');
+    fs.mkdirSync(nuit, { recursive: true });
+    const vieux = Date.now() / 1000 - 40 * 86400;
+    for (const j of ['2020-01-01', '2020-01-02', '2020-01-03', '2020-01-04', '2020-01-05']) {
+      const f = path.join(nuit, `kangaplace-fiches-${j}.zip`);
+      fs.writeFileSync(f, 'ancienne');
+      fs.utimesSync(f, vieux + Number(j.slice(-1)), vieux + Number(j.slice(-1)));
+    }
+    fs.writeFileSync(path.join(nuit, 'a-garder.txt'), 'autre fichier');
+    const sortieNuit = execFileSync('node', [path.join(__dirname, 'sauvegarde-nuit.js')], { env: process.env, encoding: 'utf8' });
+    assert.ok(sortieNuit.includes('Sauvegarde de nuit'), 'sauvegarde de nuit faite pendant que le serveur tourne : ' + sortieNuit.trim());
+    const restants = fs.readdirSync(nuit).sort();
+    const duJour = restants.find((n) => !n.includes('2020') && n.endsWith('.zip'));
+    assert.ok(duJour, 'archive du jour créée');
+    assert.deepStrictEqual(restants.filter((n) => n.includes('2020')), ['kangaplace-fiches-2020-01-04.zip', 'kangaplace-fiches-2020-01-05.zip'],
+      'anciennes effacées, en gardant toujours les 3 plus récentes');
+    assert.ok(restants.includes('a-garder.txt'), 'les autres fichiers ne sont pas touchés');
+    assert.ok((fs.statSync(path.join(nuit, duJour)).mode & 0o077) === 0, 'archive de nuit lisible par le seul service');
+    const extNuit = path.join(tmp, 'extrait-nuit'), clairNuit = path.join(tmp, 'clair-nuit');
+    execFileSync('unzip', ['-q', path.join(nuit, duJour), '-d', extNuit]);
+    assert.ok(!fs.existsSync(path.join(extNuit, 'sauvegardes')), 'l’archive ne contient pas les autres sauvegardes');
+    let fuite = '';
+    try { fuite = execFileSync('grep', ['-rl', '-e', 'P00000000', '-e', 'A1234567Z', extNuit], { encoding: 'utf8' }).trim(); } catch { /* aucune correspondance */ }
+    assert.strictEqual(fuite, '', 'aucune donnée en clair dans l’archive de nuit');
+    const txtNuit = execFileSync('node', [path.join(__dirname, '..', 'sauvegarde', 'dechiffrer-sauvegarde.js'), extNuit, clairNuit], { input: CLE + '\n', encoding: 'utf8' });
+    assert.ok(txtNuit.includes('2 fiche(s)'), 'archive de nuit lisible avec la clé');
+    r = await appel('GET', '/api/sauvegardes-nuit', admin);
+    const etat = await r.json();
+    assert.strictEqual(etat[0].nom, duJour, 'état des sauvegardes de nuit pour l’administrateur');
+    assert.ok(!('chemin' in etat[0]), 'le chemin sur le disque n’est pas divulgué');
+    r = await appel('GET', '/api/sauvegardes-nuit', editeur);
+    assert.strictEqual(r.status, 403, 'état des sauvegardes réservé aux administrateurs');
+
     // --- Retrait de la 2FA ---
     r = await appel('POST', '/api/2fa/desactiver', lecteur, { motDePasse: 'mauvais', code: totp.codePour(secrets.lea, totp.compteurActuel()) });
     assert.strictEqual(r.status, 400, 'désactivation refusée sans le bon mot de passe');

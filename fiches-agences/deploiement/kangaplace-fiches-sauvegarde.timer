@@ -1,0 +1,12 @@
+# /etc/systemd/system/kangaplace-fiches-sauvegarde.timer
+# Sauvegarde chaque nuit vers 2 h 30. Si le VPS était éteint à cette heure, elle se fait au redémarrage.
+[Unit]
+Description=KangaPlace - sauvegarde de nuit des fiches agences
+
+[Timer]
+OnCalendar=*-*-* 02:30:00
+RandomizedDelaySec=15min
+Persistent=true
+
+[Install]
+WantedBy=timers.target

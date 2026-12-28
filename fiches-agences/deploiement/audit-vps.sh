@@ -120,6 +120,14 @@ if [ -d "$DATA_DIR" ]; then
   [ -z "$W" ] && ok "Aucun fichier de données lisible par tous" || warn "Fichiers lisibles par tous, par ex. : $W"
   C=0; for f in $(find "$DATA_DIR/documents" -type f 2>/dev/null); do [ "$(head -c 4 "$f")" = "KPE1" ] || C=$((C+1)); done
   [ "$C" -eq 0 ] && ok "Tous les documents sont chiffrés" || bad "$C fichier(s) non chiffré(s) dans $DATA_DIR/documents"
+  if systemctl is-enabled --quiet kangaplace-fiches-sauvegarde.timer 2>/dev/null; then ok "Sauvegarde de nuit planifiée"
+  else bad "Sauvegarde de nuit non planifiée : sudo systemctl enable --now kangaplace-fiches-sauvegarde.timer"; fi
+  DERN=$(ls -t "$DATA_DIR"/sauvegardes/kangaplace-fiches-*.zip 2>/dev/null | head -1)
+  if [ -z "$DERN" ]; then bad "Aucune sauvegarde de nuit dans $DATA_DIR/sauvegardes"
+  else
+    AGE=$(( ( $(date +%s) - $(stat -c %Y "$DERN") ) / 3600 ))
+    [ "$AGE" -le 36 ] && ok "Dernière sauvegarde de nuit : il y a $AGE h ($(du -h "$DERN" | cut -f1))" || bad "Dernière sauvegarde de nuit vieille de $AGE h"
+  fi
   echo "  Taille des données : $(du -sh "$DATA_DIR" | cut -f1) — espace libre : $(df -h "$DATA_DIR" | awk 'NR==2{print $4}')"
 fi
 [ -d "$APP_DIR/.git" ] && warn "Un dossier .git est dans $APP_DIR (nginx le bloque, mais mieux vaut ne pas l'y laisser)"

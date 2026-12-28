@@ -40,9 +40,13 @@ sudo chown kangaplace: .env && sudo chmod 600 .env
 # Premier utilisateur, administrateur (le mot de passe est demandé au clavier)
 sudo -u kangaplace npm run ajouter-utilisateur -- marc admin
 
-# Service
-sudo cp deploiement/kangaplace-fiches.service /etc/systemd/system/
-sudo systemctl daemon-reload && sudo systemctl enable --now kangaplace-fiches
+# Service, et sauvegarde de nuit sur le VPS
+which node            # doit afficher /usr/bin/node ; sinon, mettez le bon chemin dans les deux fichiers .service
+sudo cp deploiement/kangaplace-fiches.service deploiement/kangaplace-fiches-sauvegarde.service deploiement/kangaplace-fiches-sauvegarde.timer /etc/systemd/system/
+sudo systemctl daemon-reload
+sudo systemctl enable --now kangaplace-fiches kangaplace-fiches-sauvegarde.timer
+sudo systemctl start kangaplace-fiches-sauvegarde     # première sauvegarde tout de suite, pour vérifier
+sudo journalctl -u kangaplace-fiches-sauvegarde -n 5  # doit afficher « Sauvegarde de nuit : … »
 
 # Serveur web et HTTPS : avec Caddy (cas du VPS KangaPlace)
 sudo cp /etc/caddy/Caddyfile /etc/caddy/Caddyfile.avant-fiches          # copie de sécurité
@@ -95,7 +99,33 @@ Au premier démarrage avec la clé, les fiches et les documents déjà enregistr
 
 Ne changez pas la clé dans `.env` : les données existantes deviendraient illisibles.
 
-## 2. Sauvegarde automatique sur votre ordinateur
+## 2. Sauvegardes
+
+Il y a deux sauvegardes, qui se complètent :
+
+| | Sauvegarde de nuit, sur le VPS | Sauvegarde du soir, sur votre ordinateur |
+| --- | --- | --- |
+| Quand | Chaque nuit vers 2 h 30, heure du serveur | Chaque jour à 18 h 30 |
+| Où | `/var/lib/kangaplace-fiches/sauvegardes` | `Documents\KangaPlace\Sauvegardes fiches` |
+| Combien de temps | 30 jours, et toujours au moins les 3 dernières | 60 jours |
+| Sert à | Revenir en arrière vite : fiche supprimée par erreur, mauvaise manipulation | Tout récupérer si le VPS est perdu ou piraté |
+
+Les deux sont chiffrées de la même façon et se restaurent de la même façon (voir « Restaurer »).
+
+### Sauvegarde de nuit, sur le VPS
+
+Elle est lancée par le minuteur `kangaplace-fiches-sauvegarde.timer`. Si le VPS était éteint à 2 h 30, elle se fait à son redémarrage.
+- **Durée de conservation :** réglez `SAUVEGARDE_JOURS` dans `.env`.
+- **Disque presque plein :** elle ne se fait pas, et les anciennes sont gardées intactes.
+- **Suivi :** un administrateur voit la date de la dernière dans l'application, à côté du bouton de téléchargement. Une alerte s'affiche si elle date de plus de 36 heures.
+
+```sh
+sudo systemctl list-timers kangaplace-fiches-sauvegarde.timer   # prochaine exécution
+sudo journalctl -u kangaplace-fiches-sauvegarde -n 20           # résultats des dernières nuits
+sudo ls -lh /var/lib/kangaplace-fiches/sauvegardes              # archives conservées
+```
+
+### Sauvegarde du soir, sur votre ordinateur
 
 Chaque jour à 18 h 30, l'ordinateur télécharge `kangaplace-fiches-AAAA-MM-JJ.zip`. Si l'ordinateur est éteint à cette heure, la sauvegarde se fait dès qu'il est rallumé et connecté. Les archives de plus de 60 jours sont effacées. Chaque essai, réussi ou non, est noté dans `journal.txt`.
 
@@ -134,11 +164,17 @@ L'archive est entièrement chiffrée : la voler ne sert à rien sans la clé. Po
 
 ### Restaurer
 
-Arrêtez le service, puis décompressez l'archive. Placez `fiches.sqlite` et le dossier `documents` dans `/var/lib/kangaplace-fiches`, puis redémarrez. Le fichier `.env` doit contenir **la même** `CHIFFREMENT_CLE` :
+Arrêtez le service, puis décompressez l'archive. Placez `fiches.sqlite` et le dossier `documents` dans `/var/lib/kangaplace-fiches`, puis redémarrez. Le fichier `.env` doit contenir **la même** `CHIFFREMENT_CLE`.
+
+Faites d'abord une sauvegarde de l'état actuel, pour pouvoir annuler la restauration. Par exemple, pour revenir à la sauvegarde de nuit du 27 décembre :
 
 ```sh
+sudo systemctl start kangaplace-fiches-sauvegarde       # copie de l'état actuel, au cas où
 sudo systemctl stop kangaplace-fiches
-sudo unzip -o kangaplace-fiches-AAAA-MM-JJ.zip -d /var/lib/kangaplace-fiches
+cd /var/lib/kangaplace-fiches/sauvegardes                # ou le dossier où vous avez copié l'archive
+sudo cp kangaplace-fiches-2026-12-27.zip /tmp/restaurer.zip
+cd /
+sudo unzip -o /tmp/restaurer.zip -x index.kpe LISEZ-MOI.txt -d /var/lib/kangaplace-fiches && sudo rm /tmp/restaurer.zip
 sudo rm -f /var/lib/kangaplace-fiches/fiches.sqlite-wal /var/lib/kangaplace-fiches/fiches.sqlite-shm
 sudo chown -R kangaplace: /var/lib/kangaplace-fiches
 sudo systemctl start kangaplace-fiches

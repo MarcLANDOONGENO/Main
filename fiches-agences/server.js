@@ -17,6 +17,8 @@ chargerEnv(path.join(__dirname, '.env'));
 const PORT = Number(process.env.PORT || 3000);
 const DATA_DIR = path.resolve(process.env.DATA_DIR || path.join(__dirname, 'data'));
 const UPLOAD_DIR = path.join(DATA_DIR, 'documents');
+const NUIT_DIR = path.join(DATA_DIR, 'sauvegardes');
+const NUIT_JOURS = Math.max(1, Number(process.env.SAUVEGARDE_JOURS || 30));
 const BACKUP_TOKEN = process.env.BACKUP_TOKEN || '';
 const COOKIE_SECURE = process.env.COOKIE_SECURE !== 'false';
 const SESSION_DAYS = 7;
@@ -373,6 +375,35 @@ app.delete('/api/documents/:docId', exigerRole('admin', 'editeur'), (req, res) =
 });
 
 // ---- Sauvegarde : une archive ZIP de la base et de tous les documents ----
+// Tout reste chiffré dans l'archive. index.kpe décrit les fiches et les documents,
+// pour que sauvegarde/dechiffrer-sauvegarde.js puisse tout remettre en clair avec la clé.
+async function ecrireArchive(flux) {
+  const tmp = path.join(DATA_DIR, `copie-${Date.now()}-${crypto.randomBytes(4).toString('hex')}.sqlite`);
+  try {
+    await db.backup(tmp);
+    const zip = new ZipArchive({ zlib: { level: 6 } });
+    const fini = new Promise((resolve, reject) => {
+      zip.on('error', reject);
+      flux.on('error', reject);
+      flux.on('close', resolve);
+    });
+    zip.pipe(flux);
+    zip.file(tmp, { name: 'fiches.sqlite' });
+    const index = {
+      cree: Date.now(),
+      fiches: lireFiches(),
+      documents: db.prepare('SELECT id, agence, piece, nom, fichier, type, taille, ajoute, ajoutePar FROM documents').all(),
+    };
+    zip.append(ch.chiffrer(CLE, Buffer.from(JSON.stringify(index)), 'index'), { name: 'index.kpe' });
+    zip.append(LISEZMOI_SAUVEGARDE, { name: 'LISEZ-MOI.txt' });
+    zip.directory(UPLOAD_DIR, 'documents');
+    await zip.finalize();
+    await fini;
+  } finally {
+    fs.rmSync(tmp, { force: true });
+  }
+}
+
 let sauvegardeEnCours = false;
 app.get('/api/sauvegarde', async (req, res) => {
   const auth = req.get('authorization') || '';
@@ -384,36 +415,32 @@ app.get('/api/sauvegarde', async (req, res) => {
   if (!parJeton && req.role !== 'admin') return res.status(403).json({ erreur: 'Réservé aux administrateurs.' });
   if (sauvegardeEnCours) return res.status(429).json({ erreur: 'Une sauvegarde est déjà en cours.' });
   sauvegardeEnCours = true;
-  res.on('close', () => { sauvegardeEnCours = false; });
-  const tmp = path.join(DATA_DIR, `copie-${Date.now()}.sqlite`);
   try {
-    await db.backup(tmp);
-    const jour = dateLocale();
     res.set('Content-Type', 'application/zip');
-    res.set('Content-Disposition', `attachment; filename="kangaplace-fiches-${jour}.zip"`);
-    const zip = new ZipArchive({ zlib: { level: 6 } });
-    zip.on('error', (e) => { console.error(e); res.destroy(e); });
-    res.on('close', () => fs.rm(tmp, { force: true }, () => {}));
-    zip.pipe(res);
-    zip.file(tmp, { name: 'fiches.sqlite' });
-    // Tout reste chiffré dans l'archive. index.kpe décrit les fiches et les documents,
-    // pour que sauvegarde/dechiffrer-sauvegarde.js puisse tout remettre en clair avec la clé.
-    const index = {
-      cree: Date.now(),
-      fiches: lireFiches(),
-      documents: db.prepare('SELECT id, agence, piece, nom, fichier, type, taille, ajoute, ajoutePar FROM documents').all(),
-    };
-    zip.append(ch.chiffrer(CLE, Buffer.from(JSON.stringify(index)), 'index'), { name: 'index.kpe' });
-    zip.append(LISEZMOI_SAUVEGARDE, { name: 'LISEZ-MOI.txt' });
-    zip.directory(UPLOAD_DIR, 'documents');
-    await zip.finalize();
+    res.set('Content-Disposition', `attachment; filename="kangaplace-fiches-${dateLocale()}.zip"`);
+    await ecrireArchive(res);
     journal(req.utilisateur || 'sauvegarde-auto', 'sauvegarde', '');
   } catch (e) {
-    fs.rm(tmp, { force: true }, () => {});
     console.error(e);
     if (!res.headersSent) res.status(500).json({ erreur: 'Sauvegarde impossible.' });
+    else res.destroy();
+  } finally {
+    sauvegardeEnCours = false;
   }
 });
+
+// État des sauvegardes de nuit faites sur le VPS (administrateurs).
+app.get('/api/sauvegardes-nuit', exigerRole('admin'), (req, res) => {
+  res.json(listerSauvegardesNuit().map(({ nom, taille, quand }) => ({ nom, taille, quand })));
+});
+
+function listerSauvegardesNuit() {
+  if (!fs.existsSync(NUIT_DIR)) return [];
+  return fs.readdirSync(NUIT_DIR)
+    .filter((n) => /^kangaplace-fiches-\d{4}-\d{2}-\d{2}\.zip$/.test(n))
+    .map((n) => { const st = fs.statSync(path.join(NUIT_DIR, n)); return { nom: n, taille: st.size, quand: st.mtimeMs, chemin: path.join(NUIT_DIR, n) }; })
+    .sort((a, b) => b.quand - a.quand);
+}
 
 app.use('/api', (req, res) => res.status(404).json({ erreur: 'Introuvable.' }));
 // Ne renvoie jamais le détail technique d'une erreur au navigateur.
@@ -428,7 +455,7 @@ if (require.main === module) {
   if (!COOKIE_SECURE) console.warn('COOKIE_SECURE=false : à utiliser seulement en essai local.');
   app.listen(PORT, '127.0.0.1', () => console.log(`Fiches agences KangaPlace : http://127.0.0.1:${PORT}`));
 }
-module.exports = { app, db, ROLES, NOM_RE, desactiver2fa };
+module.exports = { app, db, ROLES, NOM_RE, desactiver2fa, ecrireArchive, listerSauvegardesNuit, journal, NUIT_DIR, NUIT_JOURS, DATA_DIR };
 
 // ---- Outils ----
 function ouvrirBase(fichier) {
