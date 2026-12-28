@@ -24,7 +24,16 @@ Points déjà en place et vérifiés : mots de passe hachés (bcrypt), jetons de
 
 Le test automatique (`npm test`) couvre ces protections : blocage après 10 essais, origine refusée, faux PDF refusé, document isolé, absence de cache, sauvegarde refusée sans le bon jeton.
 
-## 2. Ce qui a été durci dans le déploiement
+## 2. Rôles et chiffrement (ajoutés après l'audit)
+
+- **Trois rôles.** Administrateur : tout. Éditeur : créer et modifier les fiches, joindre des pièces, retirer celles qu'il a ajoutées. Lecteur : consulter. Le serveur vérifie le rôle à chaque action ; la page masque seulement les boutons. Il reste toujours au moins un administrateur, et personne ne peut supprimer son propre compte. Les créations, changements de rôle et suppressions de comptes sont journalisés.
+- **Chiffrement AES-256-GCM** des fiches dans la base et de chaque document sur le disque. Un document arrivé sur le serveur reste en mémoire jusqu'à ce qu'il soit chiffré : il n'est jamais écrit en clair. Chaque contenu chiffré est lié à sa fiche ou à son document : un fichier échangé ou modifié est refusé.
+- **Sauvegardes chiffrées** : l'archive ZIP ne contient plus rien en clair. `sauvegarde/dechiffrer-sauvegarde.js` la remet en clair sur votre ordinateur, avec la clé.
+- **Données existantes** chiffrées automatiquement au premier démarrage, puis la base est compactée pour effacer les anciennes pages en clair.
+
+Le test automatique vérifie ces points : rôles refusés, rien de lisible dans la base, le disque ou l'archive, fichier échangé détecté, déchiffrement de la sauvegarde.
+
+## 3. Ce qui a été durci dans le déploiement
 
 - **systemd :** compte sans privilèges, système en lecture seule sauf le dossier des données, aucune capacité root, appels système restreints, fichiers créés lisibles par le seul service (`UMask=0077`).
 - **nginx :**
@@ -35,7 +44,7 @@ Le test automatique (`npm test`) couvre ces protections : blocage après 10 essa
 - **fail2ban :** bannit 1 heure une adresse qui échoue 8 fois en 10 minutes, sur l'application et sur SSH.
 - **Sauvegarde locale :** `jeton.txt` lisible par votre seul compte, et refus de toute adresse qui ne commence pas par `https://`.
 
-## 3. Audit du VPS
+## 4. Audit du VPS
 
 Copiez `deploiement/audit-vps.sh` sur le VPS et lancez :
 
@@ -56,7 +65,7 @@ Le script ne modifie rien. Il vérifie :
 
 Le rapport ne contient ni mot de passe ni jeton. Vous pouvez me le coller ici pour que je l'analyse.
 
-## 4. Durcir le VPS
+## 5. Durcir le VPS
 
 À faire dans cet ordre, **en gardant une session SSH ouverte** pendant toute l'opération, pour ne pas vous enfermer dehors.
 
@@ -100,10 +109,10 @@ sudo systemctl restart fail2ban
 sudo fail2ban-client status kangaplace
 ```
 
-## 5. Risques qui restent, à décider par vous
+## 6. Risques qui restent, à décider par vous
 
-- **Tous les comptes ont les mêmes droits.** Un collègue peut supprimer une fiche. Chaque action est notée dans le journal de la base, et la sauvegarde du soir permet de restaurer. Je peux ajouter un rôle « lecture seule » ou réserver la suppression à l'administrateur si besoin.
 - **Pas de double authentification.** Je recommande des mots de passe longs et différents pour chaque collègue. Un code à usage unique (application d'authentification) peut être ajouté.
-- **Les documents ne sont pas chiffrés sur le disque du VPS.** Ils sont protégés par les permissions, mais restent lisibles par root ou par l'hébergeur. Pour plus de sûreté, chiffrez le volume chez l'hébergeur si possible.
-- **Les sauvegardes sur votre ordinateur** contiennent tout : chiffrez le disque (BitLocker ou FileVault) et ne les copiez pas sur une clé USB non chiffrée.
+- **La clé de chiffrement est sur le VPS**, dans `.env`. Le chiffrement protège contre le vol d'un disque, d'un instantané chez l'hébergeur ou d'une sauvegarde. Il ne protège pas contre quelqu'un qui prend le contrôle du VPS en root, car il trouverait la clé. D'où l'importance du pare-feu, de SSH par clé et des mises à jour.
+- **Perte de la clé = perte des données.** Gardez-en deux copies hors du VPS, jamais à côté des sauvegardes.
+- **Le dossier remis en clair** par `dechiffrer-sauvegarde.js` sur votre ordinateur n'est plus protégé : effacez-le après usage, et chiffrez le disque de l'ordinateur (BitLocker ou FileVault).
 - **Une seule copie hors du VPS.** Si votre ordinateur est perdu le même mois que le VPS, tout est perdu. Une deuxième copie, sur un disque externe chiffré une fois par semaine, réduit ce risque.

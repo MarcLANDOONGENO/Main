@@ -82,10 +82,11 @@ function renderForm(){
    const rows=c[s.l]||[];
    body=`<div class="rows">${rows.map((r,i)=>`<div class="row"><div class="rowhead"><span>${esc(s.item)} ${i+1}</span><button type="button" data-rm="${s.l}" data-i="${i}">Retirer</button></div><div class="grid">${s.c.map(col=>field(col,r[col[0]]??(col[2]==='select'?col[3][0]:''),`data-l="${s.l}" data-i="${i}" data-c="${col[0]}"`)).join('')}</div></div>`).join('')}</div><button type="button" class="add" data-add="${s.l}">Ajouter : ${esc(s.item.toLowerCase())}</button>`;
   } else if(s.p){
-   body=`<p class="note">${state.saved?'Joignez les pièces en PDF ou en photo (10 Mo au plus par fichier).':'Enregistrez la fiche une première fois pour pouvoir joindre les pièces.'}</p><div class="checks">${s.p.map(([k,lab])=>`<div><label><input type="checkbox" id="p-${k}" data-p="${k}"${c.pieces?.[k]?' checked':''}>${esc(lab)}</label><div class="docs">${(docsCur.filter(d=>d.piece===k)).map(d=>`<div class="doc"><a href="/api/documents/${esc(d.id)}" target="_blank" rel="noopener">${esc(d.nom)}</a><small>${Math.ceil(d.taille/1024)} Ko</small><button type="button" data-deldoc="${esc(d.id)}">Retirer</button></div>`).join('')}${state.saved?`<label class="up">+ Joindre un fichier<input type="file" accept="application/pdf,image/jpeg,image/png,image/webp" data-up="${k}"></label>`:''}</div></div>`).join('')}</div>`;
+   body=`<p class="note">${state.saved?'Joignez les pièces en PDF ou en photo (10 Mo au plus par fichier).':'Enregistrez la fiche une première fois pour pouvoir joindre les pièces.'}</p><div class="checks">${s.p.map(([k,lab])=>`<div><label><input type="checkbox" id="p-${k}" data-p="${k}"${c.pieces?.[k]?' checked':''}>${esc(lab)}</label><div class="docs">${(docsCur.filter(d=>d.piece===k)).map(d=>`<div class="doc"><a href="/api/documents/${esc(d.id)}" target="_blank" rel="noopener">${esc(d.nom)}</a><small>${Math.ceil(d.taille/1024)} Ko</small>${peutRetirer(d)?`<button type="button" data-deldoc="${esc(d.id)}">Retirer</button>`:''}</div>`).join('')}${state.saved&&peutEcrire()?`<label class="up">+ Joindre un fichier<input type="file" accept="application/pdf,image/jpeg,image/png,image/webp" data-up="${k}"></label>`:''}</div></div>`).join('')}</div>`;
   }
   return `<section><h2>${esc(s.t)}</h2>${body}</section>`;
  }).join('');
+ appliquerRole();
 }
 
 function setMsg(t){$('#msg').textContent=t}
@@ -140,7 +141,7 @@ $('#save').addEventListener('click',async()=>{
  saving=false;
 });
 
-function hideConfirm(){$('#confirm').classList.remove('on');$('#del').hidden=false}
+function hideConfirm(){$('#confirm').classList.remove('on');$('#del').hidden=moi.role!=='admin'}
 $('#del').addEventListener('click',()=>{if(!state.saved){state={cur:blank(),dirty:false,saved:false};renderForm();setMsg('Fiche vidée.');snap();return}$('#del').hidden=true;$('#confirm').classList.add('on')});
 $('#delno').addEventListener('click',hideConfirm);
 $('#delyes').addEventListener('click',async()=>{
@@ -200,6 +201,52 @@ async function envoyer(inp){
 async function retirerDoc(id){
  try{await api('DELETE','/api/documents/'+encodeURIComponent(id));docsCur=docsCur.filter(d=>d.id!==id);renderForm();setMsg('Fichier retiré.')}catch(err){setMsg(err.message)}
 }
+// ---- Rôles ----
+// Le serveur vérifie chaque action ; ici on masque seulement ce que le rôle ne permet pas.
+let moi={utilisateur:'',role:'lecteur'};
+const ROLE_NOM={admin:'administrateur',editeur:'éditeur',lecteur:'lecteur'};
+function peutEcrire(){return moi.role==='admin'||moi.role==='editeur'}
+function peutRetirer(d){return moi.role==='admin'||(moi.role==='editeur'&&d.ajoutePar===moi.utilisateur)}
+function connecte(j){moi={utilisateur:j.utilisateur,role:j.role||'lecteur'};$('#who').textContent='('+j.utilisateur+', '+ROLE_NOM[moi.role]+')';appliquerRole();renderForm();if(moi.role==='admin')chargerComptes()}
+function appliquerRole(){
+ const ro=!peutEcrire();
+ document.body.classList.toggle('ro',ro);
+ $('#form').querySelectorAll('input,select,textarea').forEach(e=>{e.disabled=ro});
+ $('#save').hidden=ro;$('#new').hidden=ro;
+ $('#del').hidden=moi.role!=='admin'||$('#confirm').classList.contains('on');
+ $('#dl').hidden=moi.role!=='admin';
+ $('#comptes').hidden=moi.role!=='admin';
+ if(ro)setMsg('Consultation seulement (rôle lecteur).');
+}
+
+// ---- Comptes (administrateur) ----
+async function chargerComptes(){
+ try{
+  const l=await api('GET','/api/utilisateurs');
+  $('#ulist').innerHTML=l.map(u=>`<div class="urow"><b>${esc(u.nom)}</b><select data-urole="${esc(u.nom)}" aria-label="Rôle de ${esc(u.nom)}">${Object.keys(ROLE_NOM).map(r=>`<option value="${r}"${r===u.role?' selected':''}>${ROLE_NOM[r]}</option>`).join('')}</select>${u.nom===moi.utilisateur?'<small>vous</small>':`<button type="button" data-udel="${esc(u.nom)}">Supprimer</button>`}</div>`).join('');
+ }catch(err){$('#umsg').textContent=err.message}
+}
+$('#ulist').addEventListener('change',async e=>{
+ const n=e.target.dataset.urole;if(!n)return;
+ try{await api('PUT','/api/utilisateurs/'+encodeURIComponent(n),{role:e.target.value});$('#umsg').textContent='Rôle de '+n+' modifié.'}
+ catch(err){$('#umsg').textContent=err.message;chargerComptes()}
+});
+let udelConfirme='';
+$('#ulist').addEventListener('click',async e=>{
+ const n=e.target.dataset?.udel;if(!n)return;
+ if(udelConfirme!==n){udelConfirme=n;e.target.textContent='Confirmer';$('#umsg').textContent='Cliquez à nouveau pour supprimer le compte '+n+'.';return}
+ udelConfirme='';
+ try{await api('DELETE','/api/utilisateurs/'+encodeURIComponent(n));$('#umsg').textContent='Compte '+n+' supprimé.';chargerComptes()}
+ catch(err){$('#umsg').textContent=err.message}
+});
+$('#uform').addEventListener('submit',async e=>{
+ e.preventDefault();
+ const nom=$('#unom').value.trim().toLowerCase(),motDePasse=$('#upass').value;
+ const body={role:$('#urole').value};if(motDePasse)body.motDePasse=motDePasse;
+ try{await api('PUT','/api/utilisateurs/'+encodeURIComponent(nom),body);$('#upass').value='';$('#unom').value='';$('#umsg').textContent='Compte '+nom+' enregistré. Donnez-lui son mot de passe de vive voix.';chargerComptes()}
+ catch(err){$('#umsg').textContent=err.message}
+});
+
 function montrerLogin(){$('#login').hidden=false;$('#lu').focus()}
 $('#lform').addEventListener('submit',async e=>{
  e.preventDefault();$('#lerr').textContent='';
@@ -207,14 +254,14 @@ $('#lform').addEventListener('submit',async e=>{
   const r=await fetch('/api/connexion',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({utilisateur:$('#lu').value,motDePasse:$('#lp').value}),credentials:'same-origin'});
   const j=await r.json().catch(()=>({}));
   if(!r.ok)throw new Error(j.erreur||'Connexion impossible.');
-  $('#lp').value='';$('#login').hidden=true;$('#who').textContent='('+j.utilisateur+')';await rafraichir();
+  $('#lp').value='';$('#login').hidden=true;connecte(j);await rafraichir();
  }catch(err){$('#lerr').textContent=err.message}
 });
-$('#logout').addEventListener('click',async()=>{await fetch('/api/deconnexion',{method:'POST',credentials:'same-origin'});docs=[];loaded=false;state={cur:blank(),dirty:false,saved:false};docsCur=[];renderForm();renderList();montrerLogin()});
+$('#logout').addEventListener('click',async()=>{await fetch('/api/deconnexion',{method:'POST',credentials:'same-origin'});moi={utilisateur:'',role:'lecteur'};$('#ulist').innerHTML='';docs=[];loaded=false;state={cur:blank(),dirty:false,saved:false};docsCur=[];renderForm();renderList();montrerLogin()});
 
 renderForm();renderList();
 (async()=>{
- try{const r=await fetch('/api/moi',{credentials:'same-origin'});if(!r.ok)return montrerLogin();const j=await r.json();$('#login').hidden=true;$('#who').textContent='('+j.utilisateur+')';rafraichir()}
+ try{const r=await fetch('/api/moi',{credentials:'same-origin'});if(!r.ok)return montrerLogin();const j=await r.json();$('#login').hidden=true;connecte(j);rafraichir()}
  catch{montrerLogin()}
 })();
 }

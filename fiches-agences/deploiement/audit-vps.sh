@@ -107,6 +107,8 @@ if [ -f "$APP_DIR/.env" ]; then
   T=$(grep -E '^BACKUP_TOKEN=' "$APP_DIR/.env" | cut -d= -f2- | tr -d '"'"'"' ')
   [ ${#T} -ge 32 ] && ok "Jeton de sauvegarde défini (${#T} caractères)" || bad "BACKUP_TOKEN absent ou trop court"
   grep -Eq '^COOKIE_SECURE=false' "$APP_DIR/.env" && bad "COOKIE_SECURE=false en production"
+  K=$(grep -E '^CHIFFREMENT_CLE=' "$APP_DIR/.env" | cut -d= -f2- | tr -d '"'"'"' ')
+  [ ${#K} -eq 64 ] && ok "Clé de chiffrement définie (sa valeur n'est pas affichée)" || bad "CHIFFREMENT_CLE absente ou invalide"
 else
   bad "$APP_DIR/.env introuvable"
 fi
@@ -115,6 +117,8 @@ if [ -d "$DATA_DIR" ]; then
   [ "$P" = "700" ] && ok "Dossier des données protégé (700)" || bad "Dossier des données en $P : sudo chmod 700 $DATA_DIR"
   W=$(find "$DATA_DIR" -perm -o+r 2>/dev/null | head -3)
   [ -z "$W" ] && ok "Aucun fichier de données lisible par tous" || warn "Fichiers lisibles par tous, par ex. : $W"
+  C=0; for f in $(find "$DATA_DIR/documents" -type f 2>/dev/null); do [ "$(head -c 4 "$f")" = "KPE1" ] || C=$((C+1)); done
+  [ "$C" -eq 0 ] && ok "Tous les documents sont chiffrés" || bad "$C fichier(s) non chiffré(s) dans $DATA_DIR/documents"
   echo "  Taille des données : $(du -sh "$DATA_DIR" | cut -f1) — espace libre : $(df -h "$DATA_DIR" | awk 'NR==2{print $4}')"
 fi
 [ -d "$APP_DIR/.git" ] && warn "Un dossier .git est dans $APP_DIR (nginx le bloque, mais mieux vaut ne pas l'y laisser)"

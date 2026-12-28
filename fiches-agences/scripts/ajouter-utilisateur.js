@@ -1,16 +1,20 @@
 'use strict';
 // Crée ou change le mot de passe d'un utilisateur.
-// Usage : npm run ajouter-utilisateur -- <identifiant>
+// Usage : npm run ajouter-utilisateur -- <identifiant> <admin|editeur|lecteur>
 // Le mot de passe est demandé au clavier (il ne s'affiche pas).
 const path = require('path');
 const readline = require('readline');
 const bcrypt = require('bcryptjs');
 
-const { db } = require(path.join(__dirname, '..', 'server.js'));
+const { db, ROLES, NOM_RE } = require(path.join(__dirname, '..', 'server.js'));
 
 const nom = String(process.argv[2] || '').trim().toLowerCase();
-if (!/^[a-z0-9._-]{3,40}$/.test(nom)) {
-  console.error('Usage : npm run ajouter-utilisateur -- <identifiant>  (3 à 40 caractères : lettres, chiffres, . _ -)');
+const role = String(process.argv[3] || '').trim().toLowerCase();
+if (!NOM_RE.test(nom) || !ROLES.includes(role)) {
+  console.error('Usage : npm run ajouter-utilisateur -- <identifiant> <admin|editeur|lecteur>');
+  console.error('  admin   : tout, y compris supprimer des fiches, gérer les comptes et télécharger la sauvegarde');
+  console.error('  editeur : créer et modifier les fiches, joindre des pièces');
+  console.error('  lecteur : consulter seulement');
   process.exit(1);
 }
 
@@ -27,8 +31,8 @@ function demander(question) {
   if (mdp.length < 12) { console.error('Mot de passe trop court.'); process.exit(1); }
   const conf = await demander('Confirmez le mot de passe : ');
   if (conf !== mdp) { console.error('Les deux mots de passe ne correspondent pas.'); process.exit(1); }
-  db.prepare(`INSERT INTO utilisateurs (nom, hash, cree) VALUES (?, ?, ?)
-              ON CONFLICT(nom) DO UPDATE SET hash = excluded.hash`).run(nom, bcrypt.hashSync(mdp, 12), Date.now());
+  db.prepare(`INSERT INTO utilisateurs (nom, hash, cree, role) VALUES (?, ?, ?, ?)
+              ON CONFLICT(nom) DO UPDATE SET hash = excluded.hash, role = excluded.role`).run(nom, bcrypt.hashSync(mdp, 12), Date.now(), role);
   db.prepare('DELETE FROM sessions WHERE utilisateur = ?').run(nom);
-  console.log(`Utilisateur « ${nom} » enregistré.`);
+  console.log(`Utilisateur « ${nom} » enregistré avec le rôle ${role}.`);
 })();

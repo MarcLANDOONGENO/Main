@@ -3,7 +3,15 @@
 Application web interne pour inscrire les agences de transport partenaires : une fiche par agence (identité, TVA, contacts, guichets, agents, bus, trajets, colis, versements, activité), les pièces jointes en PDF ou en photo, et un statut de suivi.
 
 - Les fiches sont dans une base SQLite. Les documents sont enregistrés sur le disque du VPS.
-- L'accès est protégé par identifiant et mot de passe.
+- Fiches et documents sont **chiffrés** (AES-256-GCM) avant d'être écrits sur le disque.
+- L'accès est protégé par identifiant et mot de passe, avec trois rôles :
+
+| Rôle | Peut |
+| --- | --- |
+| Administrateur | Tout : supprimer des fiches et des pièces, gérer les comptes, télécharger la sauvegarde |
+| Éditeur | Créer et modifier les fiches, joindre des pièces, retirer les pièces qu'il a ajoutées |
+| Lecteur | Consulter les fiches et les pièces |
+
 - Une sauvegarde ZIP (base, fiches en JSON et tous les documents) se télécharge chaque soir sur votre ordinateur.
 
 ## 1. Installation sur le VPS (Ubuntu ou Debian)
@@ -23,11 +31,13 @@ sudo npm ci --omit=dev
 # Réglages
 sudo cp .env.example .env
 openssl rand -hex 32          # copiez le résultat dans BACKUP_TOKEN du fichier .env
+openssl rand -hex 32          # une deuxième fois : copiez le résultat dans CHIFFREMENT_CLE
+                              # et gardez une copie de cette clé HORS du VPS (voir plus bas)
 sudo nano .env
 sudo chown kangaplace: .env && sudo chmod 600 .env
 
-# Premier utilisateur (le mot de passe est demandé au clavier)
-sudo -u kangaplace npm run ajouter-utilisateur -- marc
+# Premier utilisateur, administrateur (le mot de passe est demandé au clavier)
+sudo -u kangaplace npm run ajouter-utilisateur -- marc admin
 
 # Service
 sudo cp deploiement/kangaplace-fiches.service /etc/systemd/system/
@@ -43,11 +53,21 @@ sudo certbot --nginx -d fiches.kangaplace.com
 
 Ouvrez ensuite `https://fiches.kangaplace.com` et connectez-vous.
 
-Pour ajouter un collègue ou changer un mot de passe :
+Pour ajouter un collègue, changer son rôle ou son mot de passe : connectez-vous en administrateur, la rubrique **Comptes** est sous la liste des fiches. On peut aussi le faire sur le VPS :
 
 ```sh
-sudo -u kangaplace npm run ajouter-utilisateur -- prenom
+sudo -u kangaplace npm run ajouter-utilisateur -- prenom editeur    # ou admin, ou lecteur
 ```
+
+Les comptes créés avant l'ajout des rôles deviennent administrateurs. Changez leur rôle dans **Comptes** si besoin.
+
+### La clé de chiffrement
+
+Au premier démarrage avec la clé, les fiches et les documents déjà enregistrés sont chiffrés automatiquement.
+
+**Sans cette clé, rien n'est récupérable : ni le VPS, ni les sauvegardes.** Gardez-en au moins deux copies hors du VPS : un gestionnaire de mots de passe, et une copie papier dans un lieu sûr. Ne la mettez jamais dans un e-mail, un message WhatsApp ou à côté des sauvegardes.
+
+Ne changez pas la clé dans `.env` : les données existantes deviendraient illisibles.
 
 ## 2. Sauvegarde automatique sur votre ordinateur
 
@@ -74,9 +94,21 @@ Mettez `jeton.txt` à côté de `sauvegarde-mac-linux.sh`, renseignez `SERVEUR` 
 30 18 * * * /chemin/vers/sauvegarde-mac-linux.sh
 ```
 
+### Lire une sauvegarde sur votre ordinateur
+
+L'archive est entièrement chiffrée : la voler ne sert à rien sans la clé. Pour la lire, il faut Node.js sur l'ordinateur (https://nodejs.org) :
+
+1. Décompressez l'archive (clic droit > Extraire tout).
+2. Lancez, dans le dossier `sauvegarde` :
+   ```
+   node dechiffrer-sauvegarde.js "C:\chemin\archive-decompressee" "C:\chemin\en-clair"
+   ```
+   La clé est demandée au clavier.
+3. Vous obtenez `fiches.json` et un dossier par agence avec ses pièces. Ce dossier est en clair : effacez-le quand vous avez fini.
+
 ### Restaurer
 
-Arrêtez le service, puis décompressez l'archive. Placez `fiches.sqlite` et le dossier `documents` dans `/var/lib/kangaplace-fiches`, puis redémarrez :
+Arrêtez le service, puis décompressez l'archive. Placez `fiches.sqlite` et le dossier `documents` dans `/var/lib/kangaplace-fiches`, puis redémarrez. Le fichier `.env` doit contenir **la même** `CHIFFREMENT_CLE` :
 
 ```sh
 sudo systemctl stop kangaplace-fiches
@@ -86,13 +118,13 @@ sudo chown -R kangaplace: /var/lib/kangaplace-fiches
 sudo systemctl start kangaplace-fiches
 ```
 
-`fiches.json` contient aussi toutes les fiches en clair, pour les lire sans l'application.
+Les fichiers `index.kpe` et `LISEZ-MOI.txt` de l'archive servent seulement à la lecture sur ordinateur.
 
 ## 3. Sécurité
 
 Lisez `SECURITE.md` : résultat de l'audit, réglages du pare-feu et de SSH, fail2ban, et le script `deploiement/audit-vps.sh` à lancer sur le VPS. En bref :
 
-- Gardez `jeton.txt` et `.env` secrets. Le jeton permet de télécharger toute la base. Si vous pensez qu'il a fuité, changez-le dans `.env`, redémarrez le service et mettez la nouvelle valeur dans `jeton.txt`.
+- Gardez `jeton.txt`, `.env` et la clé de chiffrement secrets. Le jeton permet de télécharger toute la base. Si vous pensez qu'il a fuité, changez-le dans `.env`, redémarrez le service et mettez la nouvelle valeur dans `jeton.txt`.
 - Chiffrez le disque de l'ordinateur qui reçoit les sauvegardes (BitLocker sous Windows, FileVault sur Mac).
 - N'ouvrez jamais le port 3000 dans le pare-feu.
 

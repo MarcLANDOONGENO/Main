@@ -72,6 +72,14 @@ h3{font-size:17px;margin:18px 0 8px}
 #lerr{color:#c4341b;font-size:14px;min-height:1em;margin:0}
 .tools{display:flex;flex-wrap:wrap;gap:10px}
 .tools a,.tools button{font:600 15px Inter,sans-serif;min-height:44px;padding:0 16px;border-radius:8px;border:1px solid var(--deep);background:transparent;color:var(--deep);display:inline-flex;align-items:center;text-decoration:none;cursor:pointer}
+#comptes{margin-top:28px;border-top:1px solid var(--line);padding-top:20px}
+#comptes[hidden]{display:none}
+#ulist{display:grid;gap:8px;margin-bottom:8px}
+.urow{display:grid;grid-template-columns:minmax(0,1fr) auto auto;gap:8px;align-items:center}
+.urow select{width:auto}
+#uform{display:grid;gap:10px}
+body.ro .up,body.ro [data-add],body.ro [data-rm]{display:none}
+[hidden]{display:none!important}
 .confirm{display:none}.confirm.on{display:inline-flex;gap:8px}
 @media(prefers-reduced-motion:no-preference){.card{transition:border-color .15s}}
 </style>
@@ -97,6 +105,19 @@ h3{font-size:17px;margin:18px 0 8px}
 <input id="q" type="search" placeholder="Rechercher une agence" aria-label="Rechercher une agence">
 <div class="list" id="list"><p class="empty">Chargement des fiches…</p></div>
 <button class="add" id="new" type="button">Nouvelle fiche</button>
+<div id="comptes" hidden>
+<h2>Comptes</h2>
+<p class="note">Administrateur : tout. Éditeur : créer et modifier les fiches, joindre des pièces. Lecteur : consulter.</p>
+<div id="ulist"></div>
+<form id="uform" autocomplete="off">
+<h3>Ajouter un compte ou changer un mot de passe</h3>
+<label>Identifiant<input id="unom" required pattern="[a-zA-Z0-9._\-]{3,40}" autocomplete="off"></label>
+<label>Rôle<select id="urole"><option value="editeur">éditeur</option><option value="lecteur">lecteur</option><option value="admin">administrateur</option></select></label>
+<label>Mot de passe (12 caractères au moins)<input id="upass" type="password" minlength="12" autocomplete="new-password"></label>
+<button type="submit">Enregistrer le compte</button>
+</form>
+<p class="note" id="umsg" role="status"></p>
+</div>
 </aside>
 <form id="form" autocomplete="off"></form>
 </main>
