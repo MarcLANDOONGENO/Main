@@ -17,6 +17,26 @@ Application web interne pour inscrire les agences de transport partenaires : une
 
 ## 1. Installation sur le VPS (Ubuntu ou Debian)
 
+### Installation rapide (recommandée)
+
+En root, sur le VPS :
+
+```sh
+curl -fsSL -o installer-vps.sh https://raw.githubusercontent.com/MarcLANDOONGENO/Main/claude/fervent-tesla-vf6lqi/fiches-agences/deploiement/installer-vps.sh
+less installer-vps.sh                        # lisez-le avant de le lancer
+bash installer-vps.sh fiches.kangaplace.com  # votre sous-domaine
+```
+
+Le script :
+- vérifie le serveur avant d'agir ;
+- installe ce qui manque et l'application, avec la sauvegarde de nuit et fail2ban ;
+- ajoute le bloc Caddy, avec retour en arrière automatique si Caddy le refuse ;
+- affiche **une seule fois** la clé de chiffrement et le jeton de sauvegarde, à noter hors du VPS.
+
+Relancé plus tard, il met l'application à jour sans toucher à `.env` ni aux données.
+
+### Installation pas à pas (ce que fait le script)
+
 Prérequis : Node.js 20 ou plus récent, un serveur web (**Caddy**, déjà en place sur le VPS KangaPlace, ou nginx), et un sous-domaine (par exemple `fiches.kangaplace.com`) qui pointe vers le VPS.
 
 ```sh

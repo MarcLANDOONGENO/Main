@@ -122,7 +122,7 @@ systemctl restart kangaplace-fiches
 systemctl start kangaplace-fiches-sauvegarde.timer
 OK=0
 for _ in $(seq 1 20); do
-  if curl -fsS -o /dev/null "http://127.0.0.1:$PORT/"; then OK=1; break; fi
+  if curl -fs -o /dev/null "http://127.0.0.1:$PORT/" 2>/dev/null; then OK=1; break; fi
   sleep 1
 done
 if [ "$OK" -ne 1 ]; then
