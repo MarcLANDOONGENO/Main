@@ -41,11 +41,16 @@ if grep -Eq ":$PORT\$" <<< "$(ss -H -tln | awk '{print $4}')"; then
 fi
 IP_DNS=$(getent ahostsv4 "$DOMAINE" 2>/dev/null | awk 'NR==1{print $1}' || true)
 IP_ICI=$(hostname -I 2>/dev/null | tr ' ' '\n' | grep -E '^[0-9.]+$' || true)
+# Un nom mal saisi (par ex. « fiches.kangaplace.combash » quand deux commandes se collent)
+# donnerait un site sans certificat : on s'arrête, sauf si DNS_PLUS_TARD=1 est demandé exprès.
 if [ -z "$IP_DNS" ]; then
-  echo "  ATTENTION : $DOMAINE ne pointe encore vers aucune adresse. Créez l'enregistrement DNS (type A) chez LWS ;"
-  echo "  Caddy obtiendra le certificat HTTPS tout seul dès qu'il sera en place."
+  [ "${DNS_PLUS_TARD:-0}" = 1 ] || stop "$DOMAINE ne pointe vers aucune adresse. Vérifiez l'orthographe du nom.
+  S'il est juste mais que le DNS n'est pas encore créé, relancez avec : DNS_PLUS_TARD=1 bash installer-vps.sh $DOMAINE"
+  echo "  ATTENTION : $DOMAINE ne pointe encore vers aucune adresse (DNS_PLUS_TARD=1) ;"
+  echo "  Caddy obtiendra le certificat HTTPS tout seul dès que l'enregistrement DNS sera en place."
 elif ! grep -qx "$IP_DNS" <<< "$IP_ICI"; then
-  echo "  ATTENTION : $DOMAINE pointe vers $IP_DNS, qui n'est pas une adresse de ce serveur ($(echo $IP_ICI | tr '\n' ' '))."
+  [ "${DNS_PLUS_TARD:-0}" = 1 ] || stop "$DOMAINE pointe vers $IP_DNS, qui n'est pas ce serveur ($(echo "$IP_ICI" | tr '\n' ' ')). Corrigez l'enregistrement DNS, ou relancez avec DNS_PLUS_TARD=1."
+  echo "  ATTENTION : $DOMAINE pointe vers $IP_DNS, qui n'est pas une adresse de ce serveur (DNS_PLUS_TARD=1)."
 else
   echo "  $DOMAINE pointe bien vers ce serveur ($IP_DNS)."
 fi
@@ -141,6 +146,7 @@ fi
 etape "Caddy ($DOMAINE)"
 if grep -q "127.0.0.1:$PORT" "$CADDYFILE"; then
   echo "  Le Caddyfile contient déjà le bloc des fiches : non modifié."
+  grep -qE "^$(sed 's/\./\\./g' <<< "$DOMAINE") \{" "$CADDYFILE" || echo "  ATTENTION : ce bloc n'est pas au nom de $DOMAINE. Vérifiez : grep -n 'kangaplace' $CADDYFILE"
 else
   COPIE="$CADDYFILE.avant-fiches-$(date +%Y%m%d-%H%M%S)"
   cp -p "$CADDYFILE" "$COPIE"
