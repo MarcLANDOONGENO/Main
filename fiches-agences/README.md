@@ -17,7 +17,7 @@ Application web interne pour inscrire les agences de transport partenaires : une
 
 ## 1. Installation sur le VPS (Ubuntu ou Debian)
 
-Prérequis : Node.js 20 ou plus récent, nginx, certbot, et un sous-domaine (par exemple `fiches.kangaplace.com`) qui pointe vers le VPS.
+Prérequis : Node.js 20 ou plus récent, un serveur web (**Caddy**, déjà en place sur le VPS KangaPlace, ou nginx), et un sous-domaine (par exemple `fiches.kangaplace.com`) qui pointe vers le VPS.
 
 ```sh
 # Compte système dédié et dossiers
@@ -44,7 +44,14 @@ sudo -u kangaplace npm run ajouter-utilisateur -- marc admin
 sudo cp deploiement/kangaplace-fiches.service /etc/systemd/system/
 sudo systemctl daemon-reload && sudo systemctl enable --now kangaplace-fiches
 
-# nginx et HTTPS
+# Serveur web et HTTPS : avec Caddy (cas du VPS KangaPlace)
+sudo cp /etc/caddy/Caddyfile /etc/caddy/Caddyfile.avant-fiches          # copie de sécurité
+cat deploiement/Caddyfile-fiches | sudo tee -a /etc/caddy/Caddyfile     # ajoute le bloc à la fin
+sudo nano /etc/caddy/Caddyfile                                          # mettez votre sous-domaine
+sudo caddy validate --config /etc/caddy/Caddyfile && sudo systemctl reload caddy
+# Caddy obtient le certificat HTTPS tout seul : pas de certbot.
+
+# OU, seulement si le serveur utilise nginx (n'installez pas nginx à côté de Caddy) :
 sudo cp deploiement/nginx-fiches.conf /etc/nginx/sites-available/fiches.kangaplace
 sudo nano /etc/nginx/sites-available/fiches.kangaplace   # mettez votre sous-domaine
 sudo ln -s /etc/nginx/sites-available/fiches.kangaplace /etc/nginx/sites-enabled/

@@ -129,6 +129,12 @@ if [ -d "$APP_DIR" ] && command -v npm >/dev/null; then
 fi
 
 titre "Web et HTTPS"
+if command -v caddy >/dev/null; then
+  systemctl is-active --quiet caddy && ok "Caddy actif" || bad "Caddy arrêté"
+  caddy validate --config /etc/caddy/Caddyfile >/dev/null 2>&1 && ok "Configuration Caddy valide" || bad "Configuration Caddy invalide (caddy validate --config /etc/caddy/Caddyfile)"
+  grep -q '127.0.0.1:3000' /etc/caddy/Caddyfile 2>/dev/null && ok "Bloc des fiches présent dans le Caddyfile" || warn "Bloc des fiches absent du Caddyfile"
+  ss -H -tln | awk '{print $4}' | grep -Eq '(0\.0\.0\.0|\*|\[::\]):2019$' && bad "L'administration de Caddy (2019) est ouverte au public"
+fi
 if command -v nginx >/dev/null; then
   nginx -t >/dev/null 2>&1 && ok "Configuration nginx valide" || bad "Configuration nginx invalide (nginx -t)"
   nginx -T 2>/dev/null | grep -Eq '^[[:space:]]*server_tokens[[:space:]]+off' && ok "Version de nginx masquée" || warn "server_tokens off absent"
@@ -141,7 +147,8 @@ for c in /etc/letsencrypt/live/*/cert.pem; do
   j=$(( ( $(date -d "$fin" +%s) - $(date +%s) ) / 86400 ))
   [ "$j" -gt 14 ] && ok "Certificat $d valide encore $j jours" || bad "Certificat $d expire dans $j jours"
 done
-systemctl list-timers 2>/dev/null | grep -q certbot && ok "Renouvellement automatique des certificats planifié" || warn "Pas de minuteur certbot trouvé"
+if command -v caddy >/dev/null; then ok "Certificats renouvelés automatiquement par Caddy"
+else systemctl list-timers 2>/dev/null | grep -q certbot && ok "Renouvellement automatique des certificats planifié" || warn "Pas de minuteur certbot trouvé"; fi
 
 titre "Journal de l'application (dernières 24 h)"
 R=$(journalctl -u "$SERVICE" --since "24 hours ago" 2>/dev/null | grep -c 'connexion refusée')

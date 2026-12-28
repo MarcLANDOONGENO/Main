@@ -45,7 +45,8 @@ Le test automatique vérifie ces points : rôles refusés, rien de lisible dans 
 ## 3. Ce qui a été durci dans le déploiement
 
 - **systemd :** compte sans privilèges, système en lecture seule sauf le dossier des données, aucune capacité root, appels système restreints, fichiers créés lisibles par le seul service (`UMask=0077`).
-- **nginx :**
+- **Caddy** (serveur web du VPS KangaPlace) : bloc prêt dans `deploiement/Caddyfile-fiches`. HTTPS automatique, taille des envois limitée, version masquée, fichiers cachés jamais servis. Testé : l'adresse réelle du visiteur arrive bien à l'application, et le blocage après 10 essais fonctionne derrière Caddy. Caddy n'a pas de limitation par minute intégrée : celle de l'application et fail2ban s'en chargent.
+- **nginx** (seulement si le serveur l'utilise à la place de Caddy) :
   - 5 essais de connexion par minute et par adresse, 20 requêtes par seconde ailleurs ;
   - version masquée ;
   - fichiers cachés (`.env`, `.git`) jamais servis ;
