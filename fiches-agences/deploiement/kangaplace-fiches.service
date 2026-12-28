@@ -1,0 +1,21 @@
+# /etc/systemd/system/kangaplace-fiches.service
+[Unit]
+Description=KangaPlace - fiches agences partenaires
+After=network.target
+
+[Service]
+Type=simple
+User=kangaplace
+WorkingDirectory=/opt/kangaplace-fiches
+ExecStart=/usr/bin/node server.js
+Restart=on-failure
+Environment=NODE_ENV=production
+# Durcissement
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/var/lib/kangaplace-fiches
+
+[Install]
+WantedBy=multi-user.target
