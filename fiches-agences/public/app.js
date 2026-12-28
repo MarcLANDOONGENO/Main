@@ -171,6 +171,7 @@ async function api(method,url,body){
  const r=await fetch(url,{method,headers:body?{'Content-Type':'application/json'}:{},body:body?JSON.stringify(body):undefined,credentials:'same-origin'});
  if(r.status===401){montrerLogin();throw new Error('Connexion requise.')}
  const j=await r.json().catch(()=>({}));
+ if(r.status===403&&j.code==='2fa_requise'){infoMoi.doitActiver=true;ouvrirSecurite(true)}
  if(!r.ok)throw new Error(j.erreur||('Erreur '+r.status));
  return j;
 }
@@ -223,7 +224,7 @@ function appliquerRole(){
 async function chargerComptes(){
  try{
   const l=await api('GET','/api/utilisateurs');
-  $('#ulist').innerHTML=l.map(u=>`<div class="urow"><b>${esc(u.nom)}</b><select data-urole="${esc(u.nom)}" aria-label="Rôle de ${esc(u.nom)}">${Object.keys(ROLE_NOM).map(r=>`<option value="${r}"${r===u.role?' selected':''}>${ROLE_NOM[r]}</option>`).join('')}</select>${u.nom===moi.utilisateur?'<small>vous</small>':`<button type="button" data-udel="${esc(u.nom)}">Supprimer</button>`}</div>`).join('');
+  $('#ulist').innerHTML=l.map(u=>`<div class="urow"><b>${esc(u.nom)}</b><select data-urole="${esc(u.nom)}" aria-label="Rôle de ${esc(u.nom)}">${Object.keys(ROLE_NOM).map(r=>`<option value="${r}"${r===u.role?' selected':''}>${ROLE_NOM[r]}</option>`).join('')}</select><span class="badge${u.deuxFacteurs?' on':''}" title="Double authentification">${u.deuxFacteurs?'2FA':'sans 2FA'}</span>${u.nom===moi.utilisateur?'<small>vous</small>':`<span><button type="button" data-udel="${esc(u.nom)}">Supprimer</button>${u.deuxFacteurs?` <button type="button" data-u2fa="${esc(u.nom)}">Retirer la 2FA</button>`:''}</span>`}</div>`).join('');
  }catch(err){$('#umsg').textContent=err.message}
 }
 $('#ulist').addEventListener('change',async e=>{
@@ -232,6 +233,14 @@ $('#ulist').addEventListener('change',async e=>{
  catch(err){$('#umsg').textContent=err.message;chargerComptes()}
 });
 let udelConfirme='';
+let u2faConfirme='';
+$('#ulist').addEventListener('click',async e=>{
+ const n=e.target.dataset?.u2fa;if(!n)return;
+ if(u2faConfirme!==n){u2faConfirme=n;e.target.textContent='Confirmer';$('#umsg').textContent='Téléphone perdu ? '+n+' devra remettre la double authentification à sa prochaine connexion. Cliquez à nouveau pour confirmer.';return}
+ u2faConfirme='';
+ try{await api('POST','/api/utilisateurs/'+encodeURIComponent(n)+'/2fa-reinitialiser',{});$('#umsg').textContent='Double authentification retirée pour '+n+'.';chargerComptes()}
+ catch(err){$('#umsg').textContent=err.message}
+});
 $('#ulist').addEventListener('click',async e=>{
  const n=e.target.dataset?.udel;if(!n)return;
  if(udelConfirme!==n){udelConfirme=n;e.target.textContent='Confirmer';$('#umsg').textContent='Cliquez à nouveau pour supprimer le compte '+n+'.';return}
@@ -247,21 +256,98 @@ $('#uform').addEventListener('submit',async e=>{
  catch(err){$('#umsg').textContent=err.message}
 });
 
-function montrerLogin(){$('#login').hidden=false;$('#lu').focus()}
+// ---- Connexion en deux étapes ----
+let attente='';
+function montrerLogin(){$('#sec').hidden=true;$('#login').hidden=false;etapeLogin(1);$('#lu').focus()}
+function etapeLogin(n){
+ $('#letape1').hidden=n!==1;$('#letape2').hidden=n!==2;$('#lretour').hidden=n!==2;
+ $('#lbtn').textContent=n===1?'Se connecter':'Valider le code';
+ $('#lu').required=n===1;$('#lp').required=n===1;
+ if(n===2){$('#lc').value='';$('#lc').focus()}else attente='';
+}
+$('#lretour').addEventListener('click',()=>{$('#lerr').textContent='';etapeLogin(1)});
+async function poster(url,body){
+ const r=await fetch(url,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body),credentials:'same-origin'});
+ const j=await r.json().catch(()=>({}));
+ if(!r.ok){const e=new Error(j.erreur||'Erreur '+r.status);e.recommencer=j.recommencer;throw e}
+ return j;
+}
 $('#lform').addEventListener('submit',async e=>{
  e.preventDefault();$('#lerr').textContent='';
  try{
-  const r=await fetch('/api/connexion',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({utilisateur:$('#lu').value,motDePasse:$('#lp').value}),credentials:'same-origin'});
-  const j=await r.json().catch(()=>({}));
-  if(!r.ok)throw new Error(j.erreur||'Connexion impossible.');
-  $('#lp').value='';$('#login').hidden=true;connecte(j);await rafraichir();
- }catch(err){$('#lerr').textContent=err.message}
+  let j;
+  if(!attente){
+   j=await poster('/api/connexion',{utilisateur:$('#lu').value,motDePasse:$('#lp').value});
+   $('#lp').value='';
+   if(j.etape==='code'){attente=j.attente;etapeLogin(2);return}
+  }else{
+   j=await poster('/api/connexion/code',{attente,code:$('#lc').value});
+   attente='';
+  }
+  $('#login').hidden=true;
+  await demarrer(j.secoursUtilise?'Vous avez utilisé un code de secours : il ne servira plus. Pensez à en générer de nouveaux si vous n’en avez presque plus.':'');
+ }catch(err){$('#lerr').textContent=err.message;if(err.recommencer)etapeLogin(1)}
 });
-$('#logout').addEventListener('click',async()=>{await fetch('/api/deconnexion',{method:'POST',credentials:'same-origin'});moi={utilisateur:'',role:'lecteur'};$('#ulist').innerHTML='';docs=[];loaded=false;state={cur:blank(),dirty:false,saved:false};docsCur=[];renderForm();renderList();montrerLogin()});
+async function deconnecter(){
+ await fetch('/api/deconnexion',{method:'POST',credentials:'same-origin'}).catch(()=>{});
+ moi={utilisateur:'',role:'lecteur'};$('#ulist').innerHTML='';docs=[];loaded=false;state={cur:blank(),dirty:false,saved:false};docsCur=[];renderForm();renderList();montrerLogin();
+}
+$('#logout').addEventListener('click',deconnecter);
+$('#secsortir').addEventListener('click',deconnecter);
+
+// Après connexion : si la double authentification est exigée mais pas encore en place, on la met en place d'abord.
+let infoMoi={};
+async function demarrer(note){
+ const r=await fetch('/api/moi',{credentials:'same-origin'});
+ if(!r.ok)return montrerLogin();
+ infoMoi=await r.json();$('#login').hidden=true;
+ if(infoMoi.doitActiver)return ouvrirSecurite(true);
+ connecte(infoMoi);rafraichir();
+ if(note)ouvrirSecurite(false,note);
+}
+
+// ---- Ma sécurité ----
+const SEC=$('#seccorps');
+function erreurSec(t){$('#secerr').textContent=t||''}
+async function ouvrirSecurite(force,note){
+ $('#sec').hidden=false;erreurSec('');
+ $('#secfermer').hidden=force;$('#secsortir').hidden=!force;
+ if(!infoMoi.deuxFacteurs)return preparer(force);
+ SEC.innerHTML=`${note?`<p><b>${esc(note)}</b></p>`:''}<p><span class="badge on">Active</span> Votre compte demande un code de l’application à chaque connexion.</p>
+ <p>Codes de secours restants : <b>${infoMoi.secoursRestants}</b> sur 10.</p>
+ <h2>Nouveaux codes de secours</h2><form id="fsec"><label>Code de l’application<input id="csec" inputmode="numeric" autocomplete="one-time-code" maxlength="6" required></label><button type="submit">Générer 10 nouveaux codes</button></form>
+ <h2>Changer de téléphone ou désactiver</h2><p class="note">${infoMoi.obligatoire?'La double authentification est obligatoire : elle vous sera redemandée tout de suite après.':'Votre compte ne sera plus protégé que par le mot de passe.'}</p>
+ <form id="fdes"><label>Mot de passe<input id="pdes" type="password" autocomplete="current-password" required></label><label>Code de l’application ou de secours<input id="cdes" autocomplete="one-time-code" maxlength="9" required></label><button type="submit">Désactiver</button></form>`;
+ $('#fsec').addEventListener('submit',async e=>{e.preventDefault();erreurSec('');try{const j=await poster('/api/2fa/secours',{code:$('#csec').value});infoMoi.secoursRestants=10;montrerCodes(j.codesSecours,false)}catch(err){erreurSec(err.message)}});
+ $('#fdes').addEventListener('submit',async e=>{e.preventDefault();erreurSec('');try{const j=await poster('/api/2fa/desactiver',{motDePasse:$('#pdes').value,code:$('#cdes').value});infoMoi.deuxFacteurs=false;infoMoi.doitActiver=j.doitActiver;preparer(j.doitActiver)}catch(err){erreurSec(err.message)}});
+}
+async function preparer(force){
+ $('#secfermer').hidden=force;$('#secsortir').hidden=!force;
+ SEC.innerHTML='<p>Préparation…</p>';
+ let p;try{p=await poster('/api/2fa/preparer',{})}catch(err){SEC.innerHTML='';return erreurSec(err.message)}
+ SEC.innerHTML=`${force?'<p><b>Avant de continuer, protégez votre compte.</b> Les fiches contiennent des pièces d’identité et des numéros Mobile Money : un mot de passe seul ne suffit pas.</p>':''}
+ <ol><li>Installez sur votre téléphone une application d’authentification : Google Authenticator, Microsoft Authenticator ou Aegis.</li>
+ <li>Dans l’application, ajoutez un compte et scannez ce code :</li></ol>
+ <img class="qr" alt="QR code à scanner avec l’application d’authentification" src="${esc(p.qr)}">
+ <p class="note">Pas de lecteur de QR code ? Saisissez cette clé à la main :</p><p class="secret">${esc(p.secret)}</p>
+ <ol start="3"><li>Tapez le code à 6 chiffres que l’application affiche :</li></ol>
+ <form id="fact"><label>Code<input id="cact" inputmode="numeric" autocomplete="one-time-code" maxlength="6" required></label><button class="main" type="submit">Activer</button></form>`;
+ $('#cact').focus();
+ $('#fact').addEventListener('submit',async e=>{e.preventDefault();erreurSec('');try{const j=await poster('/api/2fa/activer',{code:$('#cact').value});infoMoi.deuxFacteurs=true;infoMoi.doitActiver=false;infoMoi.secoursRestants=10;montrerCodes(j.codesSecours,true)}catch(err){erreurSec(err.message)}});
+}
+function montrerCodes(codes,premier){
+ $('#secfermer').hidden=true;$('#secsortir').hidden=true;
+ SEC.innerHTML=`<p>${premier?'<span class="badge on">Activée</span> ':''}Voici vos <b>10 codes de secours</b>. Chacun sert une seule fois, si votre téléphone est perdu ou en panne. Ils ne seront plus affichés.</p>
+ <ul class="codes">${codes.map(c=>`<li>${esc(c)}</li>`).join('')}</ul>
+ <p class="note">Notez-les sur papier et rangez-les en lieu sûr, loin du téléphone. Ne les envoyez pas par message.</p>
+ <div class="secbtns"><button type="button" id="ccopie">Copier</button><button class="main" type="button" id="cok">Je les ai notés</button></div>`;
+ $('#ccopie').addEventListener('click',async()=>{try{await navigator.clipboard.writeText(codes.join('\n'));erreurSec('Codes copiés. Collez-les dans un endroit sûr, puis effacez le presse-papiers.')}catch{erreurSec('Copie refusée : notez-les à la main.')}});
+ $('#cok').addEventListener('click',()=>{$('#sec').hidden=true;if(!moi.utilisateur){connecte(infoMoi);rafraichir()}else ouvrirSecurite(false)});
+}
+$('#secfermer').addEventListener('click',()=>{$('#sec').hidden=true});
+$('#mesec').addEventListener('click',async()=>{const r=await fetch('/api/moi',{credentials:'same-origin'});if(!r.ok)return montrerLogin();infoMoi=await r.json();ouvrirSecurite(false)});
+addEventListener('keydown',e=>{if(e.key==='Escape'&&!$('#sec').hidden&&!$('#secfermer').hidden)$('#sec').hidden=true});
 
 renderForm();renderList();
-(async()=>{
- try{const r=await fetch('/api/moi',{credentials:'same-origin'});if(!r.ok)return montrerLogin();const j=await r.json();$('#login').hidden=true;connecte(j);rafraichir()}
- catch{montrerLogin()}
-})();
+demarrer().catch(()=>montrerLogin());
 }

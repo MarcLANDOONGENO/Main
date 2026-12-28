@@ -33,6 +33,15 @@ Le test automatique (`npm test`) couvre ces protections : blocage après 10 essa
 
 Le test automatique vérifie ces points : rôles refusés, rien de lisible dans la base, le disque ou l'archive, fichier échangé détecté, déchiffrement de la sauvegarde.
 
+### Double authentification
+
+- **Codes TOTP** (RFC 6238), compatibles avec Google Authenticator, Microsoft Authenticator et Aegis. Code vérifié contre les valeurs de test officielles.
+- **Connexion en deux étapes :** aucune session n'est ouverte avant le code. L'étape du code expire après 5 minutes et tombe après 5 codes erronés. Les échecs comptent dans le blocage par adresse et par identifiant, et fail2ban les voit.
+- **Un code ne sert qu'une fois,** même dans sa fenêtre de 30 secondes.
+- **Obligatoire par défaut :** tant qu'elle n'est pas activée, la session ne donne accès qu'à sa mise en place, ni fiche, ni document, ni sauvegarde. Les sessions ouvertes avant son activation sont fermées.
+- **Secret chiffré** avec la clé de l'application. 10 codes de secours à usage unique, stockés sous forme d'empreinte qu'on ne peut pas inverser sans la clé.
+- **Désactivation par l'utilisateur :** il faut le mot de passe et un code. L'administrateur peut retirer celle d'un collègue (téléphone perdu), ce qui ferme ses sessions. Tout est journalisé.
+
 ## 3. Ce qui a été durci dans le déploiement
 
 - **systemd :** compte sans privilèges, système en lecture seule sauf le dossier des données, aucune capacité root, appels système restreints, fichiers créés lisibles par le seul service (`UMask=0077`).
@@ -111,7 +120,6 @@ sudo fail2ban-client status kangaplace
 
 ## 6. Risques qui restent, à décider par vous
 
-- **Pas de double authentification.** Je recommande des mots de passe longs et différents pour chaque collègue. Un code à usage unique (application d'authentification) peut être ajouté.
 - **La clé de chiffrement est sur le VPS**, dans `.env`. Le chiffrement protège contre le vol d'un disque, d'un instantané chez l'hébergeur ou d'une sauvegarde. Il ne protège pas contre quelqu'un qui prend le contrôle du VPS en root, car il trouverait la clé. D'où l'importance du pare-feu, de SSH par clé et des mises à jour.
 - **Perte de la clé = perte des données.** Gardez-en deux copies hors du VPS, jamais à côté des sauvegardes.
 - **Le dossier remis en clair** par `dechiffrer-sauvegarde.js` sur votre ordinateur n'est plus protégé : effacez-le après usage, et chiffrez le disque de l'ordinateur (BitLocker ou FileVault).

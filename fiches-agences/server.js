@@ -9,6 +9,8 @@ const multer = require('multer');
 const bcrypt = require('bcryptjs');
 const { ZipArchive } = require('archiver');
 const ch = require('./chiffrement');
+const totp = require('./totp');
+const QRCode = require('qrcode');
 
 chargerEnv(path.join(__dirname, '.env'));
 
@@ -31,6 +33,8 @@ const ID_RE = /^[A-Za-z0-9-]{8,64}$/;
 const PIECE_RE = /^[a-z]{2,20}$/;
 const ROLES = ['admin', 'editeur', 'lecteur'];
 const NOM_RE = /^[a-z0-9._-]{3,40}$/;
+// Double authentification : « tous » (par défaut), « admin » (administrateurs seulement) ou « facultatif ».
+const DOUBLE_AUTH = ['tous', 'admin', 'facultatif'].includes(process.env.DOUBLE_AUTH) ? process.env.DOUBLE_AUTH : 'tous';
 
 // Clé de chiffrement des fiches et des documents (obligatoire). Sans elle, les données sont illisibles.
 let CLE;
@@ -66,6 +70,7 @@ app.use((req, res, next) => {
 app.use(express.json({ limit: '1mb' }));
 app.use(lireSession);
 app.use(verifierOrigine);
+app.use(limiterSessionSans2fa);
 app.use(express.static(path.join(__dirname, 'public'), { index: 'index.html' }));
 
 // ---- Connexion ----
@@ -101,15 +106,49 @@ app.post('/api/connexion', async (req, res) => {
     console.warn(`connexion refusée ip=${req.ip} nom=${nom}`);
     return res.status(401).json({ erreur: 'Identifiant ou mot de passe incorrect.' });
   }
+  if (u.totp_actif) {
+    // Mot de passe correct : il reste à donner le code du téléphone (5 minutes, 5 essais).
+    const attente = crypto.randomBytes(32).toString('hex');
+    enAttente.set(hacher(attente), { nom: u.nom, expire: Date.now() + 5 * 60 * 1000, essais: 0 });
+    return res.json({ etape: 'code', attente });
+  }
   tentatives.delete('ip:' + req.ip); tentatives.delete('nom:' + nom);
-  db.prepare('DELETE FROM sessions WHERE expire < ?').run(Date.now());
-  const jeton = crypto.randomBytes(32).toString('hex');
-  const expire = Date.now() + SESSION_DAYS * 86400000;
-  db.prepare('INSERT INTO sessions (jeton, utilisateur, expire) VALUES (?, ?, ?)').run(hacher(jeton), u.nom, expire);
-  res.cookie(COOKIE, jeton, {
-    httpOnly: true, secure: COOKIE_SECURE, sameSite: 'strict', maxAge: SESSION_DAYS * 86400000, path: '/',
-  });
+  ouvrirSession(res, u);
   res.json({ utilisateur: u.nom, role: u.role });
+});
+
+// Deuxième étape de la connexion : code à 6 chiffres de l'application, ou code de secours.
+const enAttente = new Map();
+setInterval(() => {
+  for (const [k, a] of enAttente) if (a.expire < Date.now()) enAttente.delete(k);
+}, 60 * 1000).unref();
+
+app.post('/api/connexion/code', (req, res) => {
+  const { attente, code } = req.body || {};
+  const cle = typeof attente === 'string' ? hacher(attente) : '';
+  const a = enAttente.get(cle);
+  if (!a || a.expire < Date.now()) {
+    enAttente.delete(cle);
+    return res.status(401).json({ erreur: 'Délai dépassé : reconnectez-vous.', recommencer: true });
+  }
+  const parIp = compteur('ip:' + req.ip), parNom = compteur('nom:' + a.nom);
+  if (parIp.n >= 10 || parNom.n >= 10 || a.essais >= 5) {
+    enAttente.delete(cle);
+    console.warn(`connexion bloquée ip=${req.ip} nom=${a.nom} (code)`);
+    return res.status(429).json({ erreur: 'Trop de codes erronés. Réessayez dans 15 minutes.', recommencer: true });
+  }
+  const u = db.prepare('SELECT * FROM utilisateurs WHERE nom = ?').get(a.nom);
+  const methode = u && u.totp_actif ? verifierCode(u, code) : null;
+  if (!methode) {
+    a.essais += 1; parIp.n += 1; parNom.n += 1;
+    console.warn(`connexion refusée ip=${req.ip} nom=${a.nom} (code)`);
+    return res.status(401).json({ erreur: 'Code incorrect.' });
+  }
+  enAttente.delete(cle);
+  tentatives.delete('ip:' + req.ip); tentatives.delete('nom:' + a.nom);
+  if (methode === 'secours') journal(u.nom, 'connexion avec un code de secours', '');
+  ouvrirSession(res, u);
+  res.json({ utilisateur: u.nom, role: u.role, secoursUtilise: methode === 'secours' });
 });
 
 app.post('/api/deconnexion', (req, res) => {
@@ -118,11 +157,65 @@ app.post('/api/deconnexion', (req, res) => {
   res.json({ ok: true });
 });
 
-app.get('/api/moi', exigerSession, (req, res) => res.json({ utilisateur: req.utilisateur, role: req.role }));
+app.get('/api/moi', exigerSession, (req, res) => {
+  const u = db.prepare('SELECT totp_actif, totp_secours FROM utilisateurs WHERE nom = ?').get(req.utilisateur);
+  res.json({
+    utilisateur: req.utilisateur, role: req.role, deuxFacteurs: Boolean(u.totp_actif), doitActiver: Boolean(req.doitActiver),
+    secoursRestants: u.totp_actif ? JSON.parse(u.totp_secours || '[]').length : 0, obligatoire: deuxFacteursObligatoire(req.role),
+  });
+});
+
+// ---- Double authentification du compte connecté ----
+app.post('/api/2fa/preparer', exigerSession, async (req, res) => {
+  const u = db.prepare('SELECT totp_actif FROM utilisateurs WHERE nom = ?').get(req.utilisateur);
+  if (u.totp_actif) return res.status(400).json({ erreur: 'La double authentification est déjà active.' });
+  const secret = totp.nouveauSecret();
+  db.prepare('UPDATE utilisateurs SET totp_attente = ? WHERE nom = ?').run(ch.chiffrerTexte(CLE, secret, 'totp-attente:' + req.utilisateur), req.utilisateur);
+  const lien = totp.uri(secret, req.utilisateur);
+  const svg = await QRCode.toString(lien, { type: 'svg', margin: 2, errorCorrectionLevel: 'M' });
+  res.json({ secret: secret.match(/.{1,4}/g).join(' '), qr: 'data:image/svg+xml;base64,' + Buffer.from(svg).toString('base64') });
+});
+
+app.post('/api/2fa/activer', exigerSession, (req, res) => {
+  const u = db.prepare('SELECT totp_actif, totp_attente FROM utilisateurs WHERE nom = ?').get(req.utilisateur);
+  if (u.totp_actif) return res.status(400).json({ erreur: 'La double authentification est déjà active.' });
+  if (!u.totp_attente) return res.status(400).json({ erreur: 'Recommencez la mise en place.' });
+  const secret = ch.dechiffrerTexte(CLE, u.totp_attente, 'totp-attente:' + req.utilisateur);
+  const k = totp.verifier(secret, String((req.body || {}).code || '').trim());
+  if (k === null) return res.status(400).json({ erreur: 'Code incorrect. Vérifiez que l’heure du téléphone est à l’heure automatique.' });
+  const secours = totp.codesSecours();
+  db.prepare(`UPDATE utilisateurs SET totp_secret = ?, totp_actif = 1, totp_compteur = ?, totp_attente = NULL, totp_secours = ? WHERE nom = ?`)
+    .run(ch.chiffrerTexte(CLE, secret, 'totp:' + req.utilisateur), k, JSON.stringify(secours.map((c) => hacherSecours(req.utilisateur, c))), req.utilisateur);
+  // Les autres sessions ouvertes avant la double authentification sont fermées.
+  db.prepare('DELETE FROM sessions WHERE utilisateur = ? AND jeton != ?').run(req.utilisateur, hacher(req.jeton));
+  journal(req.utilisateur, 'active la double authentification', '');
+  res.json({ codesSecours: secours });
+});
+
+app.post('/api/2fa/secours', exigerSession, (req, res) => {
+  const u = db.prepare('SELECT * FROM utilisateurs WHERE nom = ?').get(req.utilisateur);
+  if (!u.totp_actif) return res.status(400).json({ erreur: 'La double authentification n’est pas active.' });
+  if (verifierCode(u, (req.body || {}).code) !== 'totp') return res.status(400).json({ erreur: 'Code de l’application incorrect.' });
+  const secours = totp.codesSecours();
+  db.prepare('UPDATE utilisateurs SET totp_secours = ? WHERE nom = ?').run(JSON.stringify(secours.map((c) => hacherSecours(u.nom, c))), u.nom);
+  journal(u.nom, 'renouvelle ses codes de secours', '');
+  res.json({ codesSecours: secours });
+});
+
+app.post('/api/2fa/desactiver', exigerSession, async (req, res) => {
+  const { motDePasse, code } = req.body || {};
+  const u = db.prepare('SELECT * FROM utilisateurs WHERE nom = ?').get(req.utilisateur);
+  if (!u.totp_actif) return res.status(400).json({ erreur: 'La double authentification n’est pas active.' });
+  const mdpOk = typeof motDePasse === 'string' && motDePasse.length <= 200 && await bcrypt.compare(motDePasse, u.hash);
+  if (!mdpOk || !verifierCode(u, code)) return res.status(400).json({ erreur: 'Mot de passe ou code incorrect.' });
+  desactiver2fa(u.nom);
+  journal(u.nom, 'désactive la double authentification', '');
+  res.json({ ok: true, doitActiver: deuxFacteursObligatoire(u.role) });
+});
 
 // ---- Utilisateurs (administrateur seulement) ----
 app.get('/api/utilisateurs', exigerRole('admin'), (req, res) => {
-  res.json(db.prepare('SELECT nom, role, cree FROM utilisateurs ORDER BY nom').all());
+  res.json(db.prepare('SELECT nom, role, cree, totp_actif AS deuxFacteurs FROM utilisateurs ORDER BY nom').all());
 });
 
 app.put('/api/utilisateurs/:nom', exigerRole('admin'), (req, res) => {
@@ -148,6 +241,17 @@ app.put('/api/utilisateurs/:nom', exigerRole('admin'), (req, res) => {
   })();
   journal(req.utilisateur, existe ? `modifie utilisateur ${nom} (${role})` : `cree utilisateur ${nom} (${role})`, '');
   res.json({ nom, role });
+});
+
+// Téléphone perdu : l'administrateur retire la double authentification d'un collègue, qui devra la remettre.
+app.post('/api/utilisateurs/:nom/2fa-reinitialiser', exigerRole('admin'), (req, res) => {
+  const nom = String(req.params.nom).toLowerCase();
+  if (nom === req.utilisateur) return res.status(400).json({ erreur: 'Pour votre propre compte, utilisez « Ma sécurité ».' });
+  if (!db.prepare('SELECT 1 FROM utilisateurs WHERE nom = ?').get(nom)) return res.status(404).json({ erreur: 'Utilisateur introuvable.' });
+  desactiver2fa(nom);
+  db.prepare('DELETE FROM sessions WHERE utilisateur = ?').run(nom);
+  journal(req.utilisateur, `réinitialise la double authentification de ${nom}`, '');
+  res.json({ ok: true });
 });
 
 app.delete('/api/utilisateurs/:nom', exigerRole('admin'), (req, res) => {
@@ -323,7 +427,7 @@ if (require.main === module) {
   if (!COOKIE_SECURE) console.warn('COOKIE_SECURE=false : à utiliser seulement en essai local.');
   app.listen(PORT, '127.0.0.1', () => console.log(`Fiches agences KangaPlace : http://127.0.0.1:${PORT}`));
 }
-module.exports = { app, db, ROLES, NOM_RE };
+module.exports = { app, db, ROLES, NOM_RE, desactiver2fa };
 
 // ---- Outils ----
 function ouvrirBase(fichier) {
@@ -343,6 +447,12 @@ function ouvrirBase(fichier) {
   if (!base.prepare('PRAGMA table_info(utilisateurs)').all().some((c) => c.name === 'role')) {
     base.exec("ALTER TABLE utilisateurs ADD COLUMN role TEXT NOT NULL DEFAULT 'admin'");
   }
+  // Double authentification. Le secret est chiffré ; les codes de secours sont stockés hachés.
+  const colonnes = base.prepare('PRAGMA table_info(utilisateurs)').all().map((c) => c.name);
+  for (const [c, def] of [['totp_secret', 'TEXT'], ['totp_actif', 'INTEGER NOT NULL DEFAULT 0'], ['totp_compteur', 'INTEGER NOT NULL DEFAULT -1'],
+    ['totp_secours', 'TEXT'], ['totp_attente', 'TEXT']]) {
+    if (!colonnes.includes(c)) base.exec(`ALTER TABLE utilisateurs ADD COLUMN ${c} ${def}`);
+  }
   base.prepare('DELETE FROM sessions WHERE expire < ?').run(Date.now());
   return base;
 }
@@ -351,11 +461,60 @@ function lireSession(req, res, next) {
   const cookie = (req.get('cookie') || '').split(';').map((c) => c.trim()).find((c) => c.startsWith(COOKIE + '='));
   if (cookie) {
     const jeton = cookie.slice(COOKIE.length + 1);
-    const s = db.prepare(`SELECT s.utilisateur, s.expire, u.role FROM sessions s
+    const s = db.prepare(`SELECT s.utilisateur, s.expire, u.role, u.totp_actif FROM sessions s
                           JOIN utilisateurs u ON u.nom = s.utilisateur WHERE s.jeton = ?`).get(hacher(jeton));
-    if (s && s.expire > Date.now()) { req.utilisateur = s.utilisateur; req.role = s.role; req.jeton = jeton; }
+    if (s && s.expire > Date.now()) {
+      req.utilisateur = s.utilisateur; req.role = s.role; req.jeton = jeton;
+      req.doitActiver = !s.totp_actif && deuxFacteursObligatoire(s.role);
+    }
   }
   next();
+}
+
+function deuxFacteursObligatoire(role) { return DOUBLE_AUTH === 'tous' || (DOUBLE_AUTH === 'admin' && role === 'admin'); }
+
+// Tant que la double authentification obligatoire n'est pas activée, la session ne sert qu'à l'activer.
+function limiterSessionSans2fa(req, res, next) {
+  if (!req.doitActiver || !req.path.startsWith('/api/')) return next();
+  if (['/api/moi', '/api/deconnexion', '/api/2fa/preparer', '/api/2fa/activer'].includes(req.path)) return next();
+  return res.status(403).json({ erreur: 'Activez d’abord la double authentification.', code: '2fa_requise' });
+}
+
+function ouvrirSession(res, u) {
+  db.prepare('DELETE FROM sessions WHERE expire < ?').run(Date.now());
+  const jeton = crypto.randomBytes(32).toString('hex');
+  db.prepare('INSERT INTO sessions (jeton, utilisateur, expire) VALUES (?, ?, ?)').run(hacher(jeton), u.nom, Date.now() + SESSION_DAYS * 86400000);
+  res.cookie(COOKIE, jeton, {
+    httpOnly: true, secure: COOKIE_SECURE, sameSite: 'strict', maxAge: SESSION_DAYS * 86400000, path: '/',
+  });
+}
+
+function hacherSecours(nom, code) {
+  return crypto.createHmac('sha256', CLE).update('secours:' + nom + ':' + totp.normaliserSecours(code)).digest('hex');
+}
+
+// Vérifie un code de l'application ('totp') ou un code de secours ('secours', qui ne servira plus). Sinon null.
+function verifierCode(u, code) {
+  const c = String(code || '').trim();
+  if (/^\d{6}$/.test(c)) {
+    const secret = ch.dechiffrerTexte(CLE, u.totp_secret, 'totp:' + u.nom);
+    const k = totp.verifier(secret, c, u.totp_compteur);
+    if (k === null) return null;
+    db.prepare('UPDATE utilisateurs SET totp_compteur = ? WHERE nom = ?').run(k, u.nom);
+    return 'totp';
+  }
+  if (totp.normaliserSecours(c).length !== 8) return null;
+  const h = hacherSecours(u.nom, c);
+  const liste = JSON.parse(u.totp_secours || '[]');
+  const i = liste.findIndex((x) => egal(x, h));
+  if (i < 0) return null;
+  liste.splice(i, 1);
+  db.prepare('UPDATE utilisateurs SET totp_secours = ? WHERE nom = ?').run(JSON.stringify(liste), u.nom);
+  return 'secours';
+}
+
+function desactiver2fa(nom) {
+  db.prepare('UPDATE utilisateurs SET totp_secret = NULL, totp_actif = 0, totp_compteur = -1, totp_secours = NULL, totp_attente = NULL WHERE nom = ?').run(nom);
 }
 
 function exigerSession(req, res, next) {

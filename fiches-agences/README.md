@@ -4,7 +4,8 @@ Application web interne pour inscrire les agences de transport partenaires : une
 
 - Les fiches sont dans une base SQLite. Les documents sont enregistrés sur le disque du VPS.
 - Fiches et documents sont **chiffrés** (AES-256-GCM) avant d'être écrits sur le disque.
-- L'accès est protégé par identifiant et mot de passe, avec trois rôles :
+- L'accès est protégé par mot de passe **et double authentification** : un code à 6 chiffres d'une application sur téléphone (voir plus bas).
+- Trois rôles :
 
 | Rôle | Peut |
 | --- | --- |
@@ -60,6 +61,22 @@ sudo -u kangaplace npm run ajouter-utilisateur -- prenom editeur    # ou admin, 
 ```
 
 Les comptes créés avant l'ajout des rôles deviennent administrateurs. Changez leur rôle dans **Comptes** si besoin.
+
+### La double authentification
+
+À sa première connexion, chaque collègue doit la mettre en place avant de voir les fiches (réglage `DOUBLE_AUTH=tous` dans `.env`) :
+
+1. Il installe sur son téléphone Google Authenticator, Microsoft Authenticator ou Aegis.
+2. Il scanne le QR code affiché, puis tape le code à 6 chiffres.
+3. Il note sur papier ses **10 codes de secours**. Chacun permet une connexion si le téléphone est perdu ou en panne.
+
+Ensuite, chaque connexion demande le mot de passe puis le code de l'application. Le bouton **Ma sécurité** permet de générer de nouveaux codes de secours ou de changer de téléphone.
+
+**Téléphone perdu :**
+- **Un collègue :** dans **Comptes**, l'administrateur clique « Retirer la 2FA ». Le collègue la remettra à sa prochaine connexion.
+- **Vous, administrateur, sans téléphone ni code de secours :** sur le VPS, lancez `sudo -u kangaplace npm run reinitialiser-2fa -- marc`.
+
+L'heure du téléphone doit être réglée en automatique, sinon les codes sont refusés.
 
 ### La clé de chiffrement
 

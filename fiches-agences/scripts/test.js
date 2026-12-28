@@ -8,6 +8,7 @@ const crypto = require('crypto');
 const { execFileSync } = require('child_process');
 const bcrypt = require('bcryptjs');
 const Database = require('better-sqlite3');
+const totp = require('../totp');
 
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'kp-fiches-'));
 const CLE = crypto.randomBytes(32).toString('hex');
@@ -38,10 +39,37 @@ const json = { 'Content-Type': 'application/json' };
   const srv = app.listen(0);
   const base = `http://127.0.0.1:${srv.address().port}`;
   const appel = (methode, url, h = {}, body) => fetch(base + url, { method: methode, headers: { ...h, ...(body !== undefined ? json : {}) }, body: body !== undefined ? JSON.stringify(body) : undefined });
+  const secrets = {};
+  const cookieDe = (r) => ({ cookie: r.headers.get('set-cookie').split(';')[0] });
+  // Connexion complète : mot de passe, puis code de l'application si la 2FA est active,
+  // puis mise en place de la 2FA si elle est exigée et absente.
   async function connexion(nom, mdp) {
-    const r = await appel('POST', '/api/connexion', {}, { utilisateur: nom, motDePasse: mdp });
+    let r = await appel('POST', '/api/connexion', {}, { utilisateur: nom, motDePasse: mdp });
     assert.strictEqual(r.status, 200, 'connexion ' + nom);
-    return { cookie: r.headers.get('set-cookie').split(';')[0] };
+    let j = await r.json();
+    if (j.etape === 'code') {
+      // Chaque code ne sert qu'une fois : pour enchaîner les connexions du test, on oublie le dernier code utilisé.
+      db.prepare('UPDATE utilisateurs SET totp_compteur = -1 WHERE nom = ?').run(nom.toLowerCase());
+      r = await appel('POST', '/api/connexion/code', {}, { attente: j.attente, code: totp.codePour(secrets[nom.toLowerCase()], totp.compteurActuel()) });
+      assert.strictEqual(r.status, 200, 'code de connexion ' + nom);
+      return cookieDe(r);
+    }
+    const h = cookieDe(r);
+    r = await appel('GET', '/api/moi', h);
+    if ((await r.json()).doitActiver) await activer2fa(nom.toLowerCase(), h);
+    return h;
+  }
+  async function activer2fa(nom, h) {
+    let r = await appel('POST', '/api/2fa/preparer', h, {});
+    assert.strictEqual(r.status, 200, 'préparation 2FA ' + nom);
+    const p = await r.json();
+    assert.ok(p.qr.startsWith('data:image/svg+xml;base64,'), 'QR code fourni');
+    secrets[nom] = p.secret.replace(/ /g, '');
+    r = await appel('POST', '/api/2fa/activer', h, { code: '000000' === totp.codePour(secrets[nom], totp.compteurActuel()) ? '111111' : '000000' });
+    assert.strictEqual(r.status, 400, 'mauvais code d’activation refusé');
+    r = await appel('POST', '/api/2fa/activer', h, { code: totp.codePour(secrets[nom], totp.compteurActuel()) });
+    assert.strictEqual(r.status, 200, 'activation 2FA ' + nom);
+    return (await r.json()).codesSecours;
   }
   try {
     // --- Migration ---
@@ -62,7 +90,44 @@ const json = { 'Content-Type': 'application/json' };
     assert.strictEqual(r.status, 429, 'blocage après 10 essais');
     app.locals.reinitialiser();
 
+    // --- Double authentification ---
+    r = await appel('POST', '/api/connexion', {}, { utilisateur: 'marc', motDePasse: 'motdepasse-admin' });
+    const restreint = cookieDe(r);
+    r = await appel('GET', '/api/agences', restreint);
+    assert.strictEqual(r.status, 403, 'sans 2FA, la session ne donne accès à rien');
+    assert.strictEqual((await r.json()).code, '2fa_requise');
+    r = await appel('GET', '/api/sauvegarde', restreint);
+    assert.strictEqual(r.status, 403, 'sans 2FA, pas de sauvegarde');
+    const secoursMarc = await activer2fa('marc', restreint);
+    assert.strictEqual(secoursMarc.length, 10, '10 codes de secours');
+    r = await appel('GET', '/api/agences', restreint);
+    assert.strictEqual(r.status, 200, 'accès ouvert une fois la 2FA active');
+    assert.ok(!fs.readFileSync(path.join(tmp, 'fiches.sqlite')).includes(secrets.marc) && !fs.readFileSync(path.join(tmp, 'fiches.sqlite-wal')).includes(secrets.marc), 'secret 2FA chiffré dans la base');
+
+    r = await appel('POST', '/api/connexion', {}, { utilisateur: 'marc', motDePasse: 'motdepasse-admin' });
+    let etape = await r.json();
+    assert.strictEqual(etape.etape, 'code', 'mot de passe seul insuffisant');
+    assert.ok(!r.headers.get('set-cookie'), 'aucune session avant le code');
+    const dejaUtilise = totp.codePour(secrets.marc, db.prepare("SELECT totp_compteur c FROM utilisateurs WHERE nom = 'marc'").get().c);
+    r = await appel('POST', '/api/connexion/code', {}, { attente: etape.attente, code: dejaUtilise });
+    assert.strictEqual(r.status, 401, 'un code déjà utilisé est refusé');
+    r = await appel('POST', '/api/connexion/code', {}, { attente: 'faux', code: '123456' });
+    assert.strictEqual(r.status, 401, 'attente inconnue refusée');
+    r = await appel('POST', '/api/connexion/code', {}, { attente: etape.attente, code: secoursMarc[0].toUpperCase() });
+    assert.strictEqual(r.status, 200, 'connexion avec un code de secours');
+    assert.strictEqual((await r.json()).secoursUtilise, true);
+    r = await appel('POST', '/api/connexion', {}, { utilisateur: 'marc', motDePasse: 'motdepasse-admin' });
+    etape = await r.json();
+    r = await appel('POST', '/api/connexion/code', {}, { attente: etape.attente, code: secoursMarc[0] });
+    assert.strictEqual(r.status, 401, 'un code de secours ne sert qu’une fois');
+    for (let i = 0; i < 4; i++) await appel('POST', '/api/connexion/code', {}, { attente: etape.attente, code: '000000' });
+    r = await appel('POST', '/api/connexion/code', {}, { attente: etape.attente, code: totp.codePour(secrets.marc, totp.compteurActuel() + 1) });
+    assert.strictEqual(r.status, 429, 'après 5 codes erronés, il faut recommencer');
+    app.locals.reinitialiser();
+
     const admin = await connexion('Marc', 'motdepasse-admin');
+    r = await appel('GET', '/api/moi', admin);
+    assert.strictEqual((await r.json()).secoursRestants, 9, 'codes de secours restants');
     r = await appel('GET', '/api/agences', admin);
     assert.strictEqual((await r.json())[0].nom, 'Ancienne Agence Kwilu', 'ancienne fiche relue en clair par l’application');
     r = await appel('GET', '/api/documents/doc-ancien-01', admin);
@@ -86,6 +151,10 @@ const json = { 'Content-Type': 'application/json' };
     assert.strictEqual((await r.json()).role, 'editeur');
     r = await appel('GET', '/api/utilisateurs', editeur);
     assert.strictEqual(r.status, 403, 'un éditeur ne gère pas les comptes');
+    r = await appel('POST', '/api/utilisateurs/lea/2fa-reinitialiser', editeur, {});
+    assert.strictEqual(r.status, 403, 'un éditeur ne retire pas la 2FA d’un autre');
+    r = await appel('GET', '/api/utilisateurs', admin);
+    assert.ok((await r.json()).every((u) => u.deuxFacteurs === 1), 'chaque compte a la 2FA');
 
     const id = 'test-agence-0001';
     r = await appel('PUT', `/api/agences/${id}`, lecteur, { nom: 'X' });
@@ -170,13 +239,30 @@ const json = { 'Content-Type': 'application/json' };
     assert.ok(fiches.some((f) => f.nif === 'A1234567Z'), 'fiches remises en clair');
     assert.ok(fs.readFileSync(path.join(sortie, 'Trans Kasaï', 'pid - carte-identite.pdf'), 'utf8').includes('P00000000'), 'document remis en clair');
 
+    // --- Retrait de la 2FA ---
+    r = await appel('POST', '/api/2fa/desactiver', lecteur, { motDePasse: 'mauvais', code: totp.codePour(secrets.lea, totp.compteurActuel()) });
+    assert.strictEqual(r.status, 400, 'désactivation refusée sans le bon mot de passe');
+    db.prepare("UPDATE utilisateurs SET totp_compteur = -1 WHERE nom = 'lea'").run();
+    r = await appel('POST', '/api/2fa/desactiver', lecteur, { motDePasse: 'motdepasse-lea', code: totp.codePour(secrets.lea, totp.compteurActuel()) });
+    assert.strictEqual(r.status, 200, 'désactivation de sa propre 2FA');
+    assert.strictEqual((await r.json()).doitActiver, true, 'obligatoire : elle est redemandée');
+    r = await appel('GET', '/api/agences', lecteur);
+    assert.strictEqual(r.status, 403, 'session limitée tant que la 2FA n’est pas remise');
+    r = await appel('POST', '/api/utilisateurs/paul/2fa-reinitialiser', admin, {});
+    assert.strictEqual(r.status, 200, 'l’administrateur retire la 2FA de paul (téléphone perdu)');
+    r = await appel('GET', '/api/agences', editeur);
+    assert.strictEqual(r.status, 401, 'les sessions de paul sont fermées');
+    r = await appel('POST', '/api/connexion', {}, { utilisateur: 'paul', motDePasse: 'motdepasse-paul' });
+    assert.notStrictEqual((await r.json()).etape, 'code', 'paul se reconnecte sans code, puis doit remettre la 2FA');
+    const editeur2 = await connexion('paul', 'motdepasse-paul');
+
     // --- Suppression ---
     r = await appel('DELETE', `/api/agences/${id}`, admin);
     assert.strictEqual(r.status, 200, 'suppression par un administrateur');
     assert.strictEqual(db.prepare('SELECT COUNT(*) n FROM documents WHERE agence = ?').get(id).n, 0, 'documents supprimés avec la fiche');
     r = await appel('DELETE', '/api/utilisateurs/paul', admin);
     assert.strictEqual(r.status, 200, 'suppression d’un compte');
-    r = await appel('GET', '/api/agences', editeur);
+    r = await appel('GET', '/api/agences', editeur2);
     assert.strictEqual(r.status, 401, 'la session d’un compte supprimé ne marche plus');
 
     console.log('Tous les tests sont passés.');
