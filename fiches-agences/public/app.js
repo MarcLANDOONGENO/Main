@@ -2,6 +2,13 @@
 {
 const $=s=>document.querySelector(s);
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+// ---- Animations (désactivées si le téléphone demande de réduire les animations) ----
+const calme=matchMedia('(prefers-reduced-motion: reduce)').matches;
+const revele=('IntersectionObserver' in window)?new IntersectionObserver(es=>es.forEach(e=>{if(e.isIntersecting){e.target.classList.add('vu');revele.unobserve(e.target)}}),{rootMargin:'0px 0px -8% 0px'}):null;
+function animerFiche(){if(calme||!revele)return;$('#form').querySelectorAll('section').forEach(x=>{x.classList.add('rev');revele.observe(x)})}
+function rejouer(el,cls){if(!el||calme)return;el.classList.remove(cls);void el.offsetWidth;el.classList.add(cls);el.addEventListener('animationend',()=>el.classList.remove(cls),{once:true})}
+let listeAnimee=false;
+function compter(el,vers){const de=+el.dataset.v||0;el.dataset.v=vers;if(calme||de===vers){el.textContent=vers;return}const t0=performance.now();const pas=t=>{const k=Math.min(1,(t-t0)/500);el.textContent=Math.round(de+(vers-de)*(1-(1-k)**3));if(k<1)requestAnimationFrame(pas)};requestAnimationFrame(pas)}
 const STATUTS=['En cours','Pièces manquantes','Complet','Contrat signé'];
 
 const SECTIONS=[
@@ -89,7 +96,7 @@ function renderForm(){
  appliquerRole();
 }
 
-function setMsg(t){$('#msg').textContent=t}
+function setMsg(t){const m=$('#msg');m.textContent=t;rejouer(m,'flash')}
 function touch(){state.dirty=true;setMsg(state.saved?'Modifications non enregistrées.':'Nouvelle fiche, pas encore enregistrée.');snap()}
 
 $('#form').addEventListener('input',e=>{
@@ -104,9 +111,9 @@ $('#form').addEventListener('input',e=>{
 $('#form').addEventListener('change',e=>{if(e.target.dataset.up){envoyer(e.target);return}if(e.target.dataset.p){state.cur.pieces={...state.cur.pieces,[e.target.dataset.p]:e.target.checked};touch()}});
 $('#form').addEventListener('click',e=>{
  const b=e.target.closest('button');if(!b)return;
- if(b.dataset.add){(state.cur[b.dataset.add]??=[]).push({});renderForm();touch()}
+ if(b.dataset.add){const l=b.dataset.add;(state.cur[l]??=[]).push({});renderForm();touch();const n=$('#form').querySelector(`[data-add="${l}"]`)?.previousElementSibling?.lastElementChild;if(n&&!calme){n.classList.add('nouveau');n.querySelector('input,select')?.focus({preventScroll:true});n.scrollIntoView({block:'nearest',behavior:'smooth'})}}
  if(b.dataset.deldoc){retirerDoc(b.dataset.deldoc);return}
- if(b.dataset.rm){state.cur[b.dataset.rm].splice(+b.dataset.i,1);renderForm();touch()}
+ if(b.dataset.rm){const row=b.closest('.row'),fin=()=>{state.cur[b.dataset.rm].splice(+b.dataset.i,1);renderForm();touch()};if(calme||!row)fin();else{row.classList.add('sortie');setTimeout(fin,200)}}
 });
 $('#form').addEventListener('submit',e=>e.preventDefault());
 
@@ -117,9 +124,12 @@ function renderList(){
  const rows=docs.filter(d=>!q||[d.nom,d.denomination,d.representant,d.siege].join(' ').toLowerCase().includes(q));
  if(!loaded){}
  else if(!rows.length)box.innerHTML=`<p class="empty">${docs.length?'Aucune fiche ne correspond.':'Aucune fiche pour l’instant. Remplissez la première ci-contre.'}</p>`;
- else box.innerHTML=rows.map(d=>`<button type="button" class="card" data-id="${esc(d.id)}" aria-current="${d.id===state.cur.id}"><b>${esc(d.nom||d.denomination||'Agence sans nom')}</b><small>${esc((d.forme||'').slice(0,1)==='B'?'Modèle B – sous patente':'Modèle A – société')} · ${esc(d.statut||'En cours')}</small><small>Pièces : ${pieceCount(d)}/${PIECES.length} · mise à jour le ${d.updated?new Date(d.updated).toLocaleDateString('fr-FR'):'—'}</small></button>`).join('');
+ else box.innerHTML=rows.map((d,i)=>`<button type="button" class="card" style="--i:${Math.min(i,12)}" data-id="${esc(d.id)}" aria-current="${d.id===state.cur.id}"><b>${esc(d.nom||d.denomination||'Agence sans nom')}</b><small>${esc((d.forme||'').slice(0,1)==='B'?'Modèle B – sous patente':'Modèle A – société')} · ${esc(d.statut||'En cours')}</small><small>Pièces : ${pieceCount(d)}/${PIECES.length} · mise à jour le ${d.updated?new Date(d.updated).toLocaleDateString('fr-FR'):'—'}</small></button>`).join('');
  const n=s=>docs.filter(d=>(d.statut||'En cours')===s).length;
- $('#figs').innerHTML=[['Fiches',docs.length,''],...STATUTS.map(s=>[s,n(s),s==='Pièces manquantes'?'hot':''])].map(([l,v,c])=>`<div class="${c}"><b>${v}</b><span>${esc(l)}</span></div>`).join('');
+ const figs=$('#figs'),vals=[['Fiches',docs.length,''],...STATUTS.map(s=>[s,n(s),s==='Pièces manquantes'?'hot':''])];
+ if(figs.children.length!==vals.length)figs.innerHTML=vals.map(([l,,c])=>`<div class="${c}"><b>0</b><span>${esc(l)}</span></div>`).join('');
+ vals.forEach(([,v],i)=>compter(figs.children[i].firstElementChild,v));
+ if(loaded&&!listeAnimee&&rows.length){listeAnimee=true;box.classList.add('entree');setTimeout(()=>box.classList.remove('entree'),1200)}
 }
 $('#q').addEventListener('input',renderList);
 $('#list').addEventListener('click',e=>{
@@ -127,16 +137,16 @@ $('#list').addEventListener('click',e=>{
  const d=docs.find(x=>x.id===b.dataset.id);if(!d)return;
  if(state.dirty&&d.id!==state.cur.id&&!confirmerAbandon())return;
  state={cur:structuredClone(d),dirty:false,saved:true};
- docsCur=[];renderForm();renderList();hideConfirm();setMsg('Fiche ouverte : '+(d.nom||d.denomination||'agence'));chargerDocs();
+ docsCur=[];renderForm();animerFiche();renderList();hideConfirm();setMsg('Fiche ouverte : '+(d.nom||d.denomination||'agence'));chargerDocs();
  $('#form').scrollIntoView({block:'start'});
 });
-$('#new').addEventListener('click',()=>{if(state.dirty&&!confirmerAbandon())return;state={cur:blank(),dirty:false,saved:false};docsCur=[];renderForm();renderList();hideConfirm();setMsg('Nouvelle fiche, pas encore enregistrée.');snap();$('#form').scrollIntoView({block:'start'})});
+$('#new').addEventListener('click',()=>{if(state.dirty&&!confirmerAbandon())return;state={cur:blank(),dirty:false,saved:false};docsCur=[];renderForm();animerFiche();renderList();hideConfirm();setMsg('Nouvelle fiche, pas encore enregistrée.');snap();$('#form').scrollIntoView({block:'start'})});
 
 $('#save').addEventListener('click',async()=>{
  if(saving)return;
  if(!state.cur.nom&&!state.cur.denomination){setMsg('Indiquez au moins le nom de l’agence.');return}
  saving=true;setMsg('Enregistrement…');
- try{const premier=!state.saved;const data=await api('PUT','/api/agences/'+encodeURIComponent(state.cur.id),state.cur);state.cur.updated=data.updated;state.dirty=false;state.saved=true;setMsg('Fiche enregistrée.');await rafraichir();if(premier)renderForm()}
+ try{const premier=!state.saved;const data=await api('PUT','/api/agences/'+encodeURIComponent(state.cur.id),state.cur);state.cur.updated=data.updated;state.dirty=false;state.saved=true;setMsg('Fiche enregistrée.');rejouer($('#save'),'ok');await rafraichir();if(premier)renderForm()}
  catch(err){setMsg('Échec de l’enregistrement : '+(err?.message||'réessayez.'))}
  saving=false;
 });
@@ -208,7 +218,7 @@ let moi={utilisateur:'',role:'lecteur'};
 const ROLE_NOM={admin:'administrateur',editeur:'éditeur',lecteur:'lecteur'};
 function peutEcrire(){return moi.role==='admin'||moi.role==='editeur'}
 function peutRetirer(d){return moi.role==='admin'||(moi.role==='editeur'&&d.ajoutePar===moi.utilisateur)}
-function connecte(j){moi={utilisateur:j.utilisateur,role:j.role||'lecteur'};$('#who').textContent='('+j.utilisateur+', '+ROLE_NOM[moi.role]+')';appliquerRole();renderForm();if(moi.role==='admin'){chargerComptes();etatNuit()}}
+function connecte(j){moi={utilisateur:j.utilisateur,role:j.role||'lecteur'};$('#who').textContent='('+j.utilisateur+', '+ROLE_NOM[moi.role]+')';appliquerRole();renderForm();animerFiche();if(moi.role==='admin'){chargerComptes();etatNuit()}}
 function appliquerRole(){
  const ro=!peutEcrire();
  document.body.classList.toggle('ro',ro);
@@ -300,7 +310,7 @@ $('#lform').addEventListener('submit',async e=>{
   }
   $('#login').hidden=true;
   await demarrer(j.secoursUtilise?'Vous avez utilisé un code de secours : il ne servira plus. Pensez à en générer de nouveaux si vous n’en avez presque plus.':'');
- }catch(err){$('#lerr').textContent=err.message;if(err.recommencer)etapeLogin(1)}
+ }catch(err){$('#lerr').textContent=err.message;rejouer($('#lform'),'secoue');if(err.recommencer)etapeLogin(1)}
 });
 async function deconnecter(){
  await fetch('/api/deconnexion',{method:'POST',credentials:'same-origin'}).catch(()=>{});
@@ -362,6 +372,6 @@ $('#secfermer').addEventListener('click',()=>{$('#sec').hidden=true});
 $('#mesec').addEventListener('click',async()=>{const r=await fetch('/api/moi',{credentials:'same-origin'});if(!r.ok)return montrerLogin();infoMoi=await r.json();ouvrirSecurite(false)});
 addEventListener('keydown',e=>{if(e.key==='Escape'&&!$('#sec').hidden&&!$('#secfermer').hidden)$('#sec').hidden=true});
 
-renderForm();renderList();
+renderForm();animerFiche();renderList();
 demarrer().catch(()=>montrerLogin());
 }

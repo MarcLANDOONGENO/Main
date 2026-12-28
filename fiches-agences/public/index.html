@@ -94,6 +94,37 @@ body.ro .up,body.ro [data-add],body.ro [data-rm]{display:none}
 #secerr{color:#c4341b;font-size:14px;margin:0;min-height:1em}
 .nuit{align-self:center;font-size:14px;max-width:46ch}
 .nuit.alerte{font-weight:600;color:#7a1d0c;background:#fff1ec;padding:6px 10px;border-radius:8px}
+/* ---- Animations ---- */
+@keyframes monter{from{opacity:0;transform:translateY(18px)}to{opacity:1;transform:none}}
+@keyframes apparaitre{from{opacity:0}to{opacity:1}}
+@keyframes secouer{10%,90%{transform:translateX(-2px)}20%,80%{transform:translateX(4px)}30%,50%,70%{transform:translateX(-8px)}40%,60%{transform:translateX(8px)}}
+@keyframes pop{0%{transform:scale(1)}40%{transform:scale(1.25)}100%{transform:scale(1)}}
+@keyframes eclat{0%{box-shadow:0 0 0 0 rgba(255,122,26,.55)}100%{box-shadow:0 0 0 14px rgba(255,122,26,0)}}
+@keyframes points{0%,20%{content:''}40%{content:'.'}60%{content:'..'}80%,100%{content:'...'}}
+@keyframes glisser{from{opacity:0;transform:translateY(-6px)}to{opacity:1;transform:none}}
+button,.card,input,select,textarea,.up{transition:transform .15s ease,box-shadow .2s ease,border-color .2s ease,background-color .2s ease,color .2s ease}
+button:hover:not(:disabled){transform:translateY(-1px);box-shadow:0 4px 12px rgba(16,34,58,.14)}
+button:active:not(:disabled){transform:scale(.97);box-shadow:none}
+input:focus,select:focus,textarea:focus{box-shadow:0 0 0 4px color-mix(in srgb,var(--acc) 18%,transparent)}
+.card:hover{transform:translateX(3px);border-color:var(--sky)}
+section.rev{opacity:0;transform:translateY(22px)}
+section.rev.vu{animation:monter .55s cubic-bezier(.2,.7,.2,1) forwards}
+.row.nouveau{animation:monter .4s cubic-bezier(.2,.7,.2,1)}
+.row.sortie{transition:opacity .2s,transform .2s;opacity:0;transform:translateX(24px)}
+.list.entree .card{animation:monter .45s cubic-bezier(.2,.7,.2,1) backwards;animation-delay:calc(var(--i,0) * 45ms)}
+.checks input:checked{animation:pop .3s ease}
+.doc{animation:glisser .3s ease}
+.up.envoi{pointer-events:none;opacity:.75}
+.up.envoi::after{content:'';animation:points 1s steps(1) infinite}
+#login:not([hidden]) form,#sec:not([hidden]) .secbox{animation:monter .5s cubic-bezier(.2,.7,.2,1)}
+#lform.secoue{animation:secouer .45s ease}
+#login{animation:apparaitre .3s ease}
+.figs div{animation:monter .5s cubic-bezier(.2,.7,.2,1) backwards}
+.figs div:nth-child(2){animation-delay:.06s}.figs div:nth-child(3){animation-delay:.12s}.figs div:nth-child(4){animation-delay:.18s}.figs div:nth-child(5){animation-delay:.24s}
+button.main.ok{background:#1f9d55;border-color:#1f9d55;color:#fff;animation:eclat .7s ease}
+.bar .msg.flash{animation:glisser .3s ease}
+.qr{animation:apparaitre .6s ease}
+@media(prefers-reduced-motion:reduce){*,*::before,*::after{animation-duration:.01ms!important;animation-delay:0s!important;animation-iteration-count:1!important;transition-duration:.01ms!important}section.rev{opacity:1;transform:none}}
 .confirm{display:none}.confirm.on{display:inline-flex;gap:8px}
 @media(prefers-reduced-motion:no-preference){.card{transition:border-color .15s}}
 </style>
