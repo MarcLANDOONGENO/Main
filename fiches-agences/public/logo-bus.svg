@@ -1,0 +1,85 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 64" role="img" aria-label="Bus KangaPlace en route">
+  <style>
+    .route rect { fill: #ffffff55; } .vent rect { fill: #ffffff99; }
+    .arbres { opacity: .35; animation: arbres 2.4s linear infinite; }
+    .arbres .cactus { fill: none; stroke: #2fae60; stroke-linecap: round; stroke-linejoin: round; }
+    .chasse { opacity: .5; animation: chasse 5s linear infinite; }
+    .galop { animation: galop .22s ease-in-out infinite alternate; }
+    .gazelle { fill: #d9a15b; stroke: #d9a15b; } .leopard { fill: #e8b84a; stroke: #e8b84a; }
+    .gazelle path, .leopard path { fill: none; stroke-width: .9; stroke-linecap: round; }
+    .taches { fill: #5a3d1e; stroke: none; }
+    .oiseau { opacity: .7; animation: vol 8s linear infinite; }
+    .oiseau.deux { animation-duration: 9.5s; animation-delay: -4s; }
+    .ailes { fill: none; stroke: #ffffff; stroke-width: .9; stroke-linecap: round; stroke-linejoin: round;
+             transform-box: fill-box; transform-origin: center; animation: ailes .32s ease-in-out infinite alternate; }
+    .route { animation: route .6s linear infinite; }
+    .vent { animation: vent .9s ease-in-out infinite; }
+    .roue { animation: roue .5s linear infinite; }
+    .carrosserie { animation: rebond .45s ease-in-out infinite alternate; }
+    @keyframes route { to { transform: translateX(-40px); } }
+    @keyframes arbres { to { transform: translateX(-60px); } }
+    @keyframes chasse { 0% { transform: translateX(-40px); } 60%, 100% { transform: translateX(150px); } }
+    @keyframes galop { to { transform: translateY(-1.2px); } }
+    @keyframes vol { 0% { transform: translateX(-20px); } 100% { transform: translateX(140px); } }
+    @keyframes ailes { to { transform: scaleY(-.5); } }
+    @keyframes vent { 0% { transform: translateX(6px); opacity: 0; } 50% { opacity: 1; } 100% { transform: translateX(-8px); opacity: 0; } }
+    @keyframes roue { to { transform: rotate(360deg); } }
+    @keyframes rebond { to { transform: translateY(-1.5px); } }
+    @media (prefers-reduced-motion: reduce) { .arbres, .chasse, .galop, .oiseau, .ailes, .route, .vent, .roue, .carrosserie { animation: none; }
+      .chasse, .oiseau { display: none; } }
+  </style>
+  <g class="arbres" aria-hidden="true">
+    <g transform="translate(0 0)">
+      <path class="cactus" stroke-width="2.4" d="M6 56V40M6 49h-3.5v-5M6 46h3.5v-5"/>
+      <path class="cactus" stroke-width="1.8" d="M20 56V46M20 51h2.5v-3.5"/>
+      <path class="cactus" stroke-width="1.8" d="M34 56V46M34 51h2.5v-3.5"/>
+      <path class="cactus" stroke-width="2.4" d="M48 56V40M48 49h-3.5v-5M48 46h3.5v-5"/>
+    </g>
+    <g transform="translate(60 0)">
+      <path class="cactus" stroke-width="2.4" d="M6 56V40M6 49h-3.5v-5M6 46h3.5v-5"/>
+      <path class="cactus" stroke-width="1.8" d="M20 56V46M20 51h2.5v-3.5"/>
+      <path class="cactus" stroke-width="1.8" d="M34 56V46M34 51h2.5v-3.5"/>
+      <path class="cactus" stroke-width="2.4" d="M48 56V40M48 49h-3.5v-5M48 46h3.5v-5"/>
+    </g>
+    <g transform="translate(120 0)">
+      <path class="cactus" stroke-width="2.4" d="M6 56V40M6 49h-3.5v-5M6 46h3.5v-5"/>
+      <path class="cactus" stroke-width="1.8" d="M20 56V46M20 51h2.5v-3.5"/>
+      <path class="cactus" stroke-width="1.8" d="M34 56V46M34 51h2.5v-3.5"/>
+      <path class="cactus" stroke-width="2.4" d="M48 56V40M48 49h-3.5v-5M48 46h3.5v-5"/>
+    </g>
+  </g>
+  <g class="chasse" aria-hidden="true">
+    <g transform="translate(0 56)"><g class="galop leopard">
+      <ellipse cx="6" cy="-4" rx="5" ry="1.8"/><circle cx="11.6" cy="-4.6" r="1.6"/>
+      <path d="M1.2 -4.4q-3 -1.2 -4.2 1"/>
+      <path d="M3 -3l-3 2.6M4.2 -3l-1.6 3M8 -3l2.4 2.6M9.2 -3l2.8 2"/>
+      <circle class="taches" cx="4.5" cy="-4.4" r=".45"/><circle class="taches" cx="6.6" cy="-3.6" r=".45"/><circle class="taches" cx="8.4" cy="-4.6" r=".45"/>
+    </g></g>
+    <g transform="translate(20 56)"><g class="galop gazelle" style="animation-delay:-.11s">
+      <ellipse cx="5" cy="-6" rx="4" ry="1.9"/><ellipse cx="10.6" cy="-11" rx="1.4" ry=".9"/>
+      <path d="M8.2 -7l2 -3.6M10 -11.8l-1 -3"/><path d="M1.2 -6.4l-1.2 -.8"/>
+      <path d="M2.4 -5l-2.6 4M3.6 -5l-1.4 4.6M7.6 -5l3 3.6M8.4 -5l3.4 2.6"/>
+    </g></g>
+  </g>
+  <g class="route"><rect x="0" y="58" width="22" height="3" rx="1.5"/><rect x="40" y="58" width="22" height="3" rx="1.5"/>
+    <rect x="80" y="58" width="22" height="3" rx="1.5"/><rect x="120" y="58" width="22" height="3" rx="1.5"/></g>
+  <g class="vent"><rect x="2" y="20" width="12" height="2.5" rx="1.2"/><rect x="0" y="30" width="16" height="2.5" rx="1.2"/>
+    <rect x="4" y="40" width="10" height="2.5" rx="1.2"/></g>
+  <g class="carrosserie">
+    <rect x="20" y="10" width="86" height="40" rx="9" fill="#f7d51d"/>
+    <path d="M96 10h1a9 9 0 0 1 9 9v12H96z" fill="#e9c30f"/>
+    <rect x="20" y="34" width="86" height="5" fill="#ce1021"/>
+    <rect x="20" y="39" width="86" height="2.5" fill="#007fff"/>
+    <g fill="#cfe8ff" stroke="#1b2a3a" stroke-width="1.5">
+      <rect x="27" y="16" width="14" height="13" rx="2.5"/><rect x="45" y="16" width="14" height="13" rx="2.5"/>
+      <rect x="63" y="16" width="14" height="13" rx="2.5"/><path d="M83 16h13l5 13H83z" stroke-linejoin="round"/></g>
+    <rect x="102" y="38" width="5" height="4" rx="1" fill="#fff6c2"/>
+    <rect x="18" y="38" width="4" height="4" rx="1" fill="#ce1021"/>
+  </g>
+  <g class="roue" style="transform-origin:38px 50px"><circle cx="38" cy="50" r="8" fill="#1b2a3a"/><circle cx="38" cy="50" r="3.5" fill="#c9d2dc"/>
+    <rect x="37" y="43" width="2" height="14" fill="#c9d2dc"/></g>
+  <g class="roue" style="transform-origin:88px 50px"><circle cx="88" cy="50" r="8" fill="#1b2a3a"/><circle cx="88" cy="50" r="3.5" fill="#c9d2dc"/>
+    <rect x="87" y="43" width="2" height="14" fill="#c9d2dc"/></g>
+  <g class="oiseau" aria-hidden="true"><g transform="translate(0 5)"><path class="ailes" d="M0 0q1.6 -1.8 3 0q1.4 -1.8 3 0"/></g></g>
+  <g class="oiseau deux" aria-hidden="true"><g transform="translate(0 2.5)"><path class="ailes" d="M0 0q1.3 -1.5 2.5 0q1.2 -1.5 2.5 0" style="animation-delay:-.16s"/></g></g>
+</svg>
