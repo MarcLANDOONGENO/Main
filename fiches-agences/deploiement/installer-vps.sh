@@ -55,12 +55,13 @@ echo "  Vérifications terminées."
 etape "Paquets"
 export DEBIAN_FRONTEND=noninteractive
 apt-get update -qq
-apt-get install -y -qq git rsync curl ca-certificates unzip openssl fail2ban >/dev/null
+# build-essential et python3 : pour compiler la base de données si aucune version toute prête n'existe pour ce système.
+apt-get install -y -qq git rsync curl ca-certificates unzip openssl fail2ban build-essential python3 >/dev/null
 NODE_MAJ=$(node -v 2>/dev/null | sed -E 's/^v([0-9]+).*/\1/' || echo 0)
 if [ "${NODE_MAJ:-0}" -lt 20 ]; then
   echo "  Node.js absent ou trop ancien ($(node -v 2>/dev/null || echo aucun)) : installation de Node.js 22 (dépôt officiel NodeSource)."
   curl -fsSL https://deb.nodesource.com/setup_22.x -o /tmp/nodesource_setup.sh
-  bash /tmp/nodesource_setup.sh >/dev/null
+  bash /tmp/nodesource_setup.sh >/dev/null 2>&1
   rm -f /tmp/nodesource_setup.sh
   apt-get install -y -qq nodejs >/dev/null
 fi
