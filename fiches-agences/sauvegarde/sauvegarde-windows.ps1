@@ -13,6 +13,7 @@ function Ecrire($m) { "$(Get-Date -Format 'yyyy-MM-dd HH:mm:ss')  $m" | Add-Cont
 
 try {
     if (-not (Test-Path $FichierJeton)) { throw "Fichier jeton.txt introuvable a cote du script." }
+    if (-not $Serveur.StartsWith("https://")) { throw "L'adresse du serveur doit commencer par https://" }
     $Jeton = (Get-Content $FichierJeton -Raw).Trim()
     $Nom = "kangaplace-fiches-$(Get-Date -Format 'yyyy-MM-dd').zip"
     $Cible = Join-Path $Dossier $Nom

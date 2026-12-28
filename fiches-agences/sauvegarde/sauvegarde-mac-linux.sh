@@ -7,10 +7,13 @@ DOSSIER="$HOME/Documents/KangaPlace/Sauvegardes fiches"
 GARDER_JOURS=60
 
 ICI="$(cd "$(dirname "$0")" && pwd)"
+case "$SERVEUR" in https://*) ;; *) echo "SERVEUR doit commencer par https://" >&2; exit 1 ;; esac
+chmod 600 "$ICI/jeton.txt" 2>/dev/null
+umask 077
 mkdir -p "$DOSSIER"
 JETON="$(tr -d ' \r\n' < "$ICI/jeton.txt")" || exit 1
 CIBLE="$DOSSIER/kangaplace-fiches-$(date +%F).zip"
-if curl -fsS --max-time 600 -H "Authorization: Bearer $JETON" -o "$CIBLE.part" "$SERVEUR/api/sauvegarde"; then
+if curl -fsS --proto =https --max-time 600 -H "Authorization: Bearer $JETON" -o "$CIBLE.part" "$SERVEUR/api/sauvegarde"; then
   mv "$CIBLE.part" "$CIBLE"
   echo "$(date '+%F %T')  OK  $(basename "$CIBLE")" >> "$DOSSIER/journal.txt"
   find "$DOSSIER" -name 'kangaplace-fiches-*.zip' -mtime +"$GARDER_JOURS" -delete

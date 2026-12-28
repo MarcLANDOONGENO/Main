@@ -17,6 +17,8 @@ const UPLOAD_DIR = path.join(DATA_DIR, 'documents');
 const BACKUP_TOKEN = process.env.BACKUP_TOKEN || '';
 const COOKIE_SECURE = process.env.COOKIE_SECURE !== 'false';
 const SESSION_DAYS = 7;
+// Le préfixe __Host- interdit au navigateur d'accepter ce cookie hors HTTPS ou depuis un sous-domaine.
+const COOKIE = COOKIE_SECURE ? '__Host-kp_session' : 'kp_session';
 const MAX_FILE_MB = Number(process.env.MAX_FILE_MB || 10);
 const TYPES_AUTORISES = {
   'application/pdf': '.pdf',
@@ -40,8 +42,13 @@ app.use((req, res, next) => {
     'X-Frame-Options': 'DENY',
     'Referrer-Policy': 'same-origin',
     'Content-Security-Policy':
-      "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data:; frame-ancestors 'none'",
+      "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data:; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'",
+    'Permissions-Policy': 'camera=(), microphone=(), geolocation=(), payment=()',
+    'Cross-Origin-Opener-Policy': 'same-origin',
+    'Cross-Origin-Resource-Policy': 'same-origin',
   });
+  if (req.secure) res.set('Strict-Transport-Security', 'max-age=31536000; includeSubDomains');
+  if (req.path.startsWith('/api/')) res.set('Cache-Control', 'no-store');
   next();
 });
 app.use(express.json({ limit: '1mb' }));
@@ -50,25 +57,44 @@ app.use(verifierOrigine);
 app.use(express.static(path.join(__dirname, 'public'), { index: 'index.html' }));
 
 // ---- Connexion ----
+// Limite les essais : 10 par adresse IP et 10 par identifiant, sur 15 minutes.
 const tentatives = new Map();
-app.post('/api/connexion', (req, res) => {
-  const ip = req.ip;
-  const t = tentatives.get(ip) || { n: 0, depuis: Date.now() };
-  if (Date.now() - t.depuis > 15 * 60 * 1000) { t.n = 0; t.depuis = Date.now(); }
-  if (t.n >= 10) return res.status(429).json({ erreur: 'Trop de tentatives. Réessayez dans 15 minutes.' });
+app.locals.reinitialiser = () => tentatives.clear();
+const FENETRE = 15 * 60 * 1000;
+const HASH_FACTICE = bcrypt.hashSync('mot-de-passe-factice', 12);
+function compteur(cle) {
+  let t = tentatives.get(cle);
+  if (!t || Date.now() - t.depuis > FENETRE) { t = { n: 0, depuis: Date.now() }; tentatives.set(cle, t); }
+  return t;
+}
+setInterval(() => {
+  for (const [k, t] of tentatives) if (Date.now() - t.depuis > FENETRE) tentatives.delete(k);
+}, 60 * 1000).unref();
+
+app.post('/api/connexion', async (req, res) => {
   const { utilisateur, motDePasse } = req.body || {};
-  const u = typeof utilisateur === 'string'
-    ? db.prepare('SELECT * FROM utilisateurs WHERE nom = ?').get(utilisateur.trim().toLowerCase())
-    : null;
-  if (!u || typeof motDePasse !== 'string' || !bcrypt.compareSync(motDePasse, u.hash)) {
-    t.n += 1; tentatives.set(ip, t);
+  if (typeof utilisateur !== 'string' || typeof motDePasse !== 'string' || utilisateur.length > 60 || motDePasse.length > 200) {
+    return res.status(400).json({ erreur: 'Identifiant ou mot de passe incorrect.' });
+  }
+  const nom = utilisateur.trim().toLowerCase();
+  const parIp = compteur('ip:' + req.ip), parNom = compteur('nom:' + nom);
+  if (parIp.n >= 10 || parNom.n >= 10) {
+    console.warn(`connexion bloquée ip=${req.ip} nom=${nom}`);
+    return res.status(429).json({ erreur: 'Trop de tentatives. Réessayez dans 15 minutes.' });
+  }
+  const u = db.prepare('SELECT * FROM utilisateurs WHERE nom = ?').get(nom);
+  const ok = await bcrypt.compare(motDePasse, u ? u.hash : HASH_FACTICE);
+  if (!u || !ok) {
+    parIp.n += 1; parNom.n += 1;
+    console.warn(`connexion refusée ip=${req.ip} nom=${nom}`);
     return res.status(401).json({ erreur: 'Identifiant ou mot de passe incorrect.' });
   }
-  tentatives.delete(ip);
+  tentatives.delete('ip:' + req.ip); tentatives.delete('nom:' + nom);
+  db.prepare('DELETE FROM sessions WHERE expire < ?').run(Date.now());
   const jeton = crypto.randomBytes(32).toString('hex');
   const expire = Date.now() + SESSION_DAYS * 86400000;
   db.prepare('INSERT INTO sessions (jeton, utilisateur, expire) VALUES (?, ?, ?)').run(hacher(jeton), u.nom, expire);
-  res.cookie('kp_session', jeton, {
+  res.cookie(COOKIE, jeton, {
     httpOnly: true, secure: COOKIE_SECURE, sameSite: 'strict', maxAge: SESSION_DAYS * 86400000, path: '/',
   });
   res.json({ utilisateur: u.nom });
@@ -76,7 +102,7 @@ app.post('/api/connexion', (req, res) => {
 
 app.post('/api/deconnexion', (req, res) => {
   if (req.jeton) db.prepare('DELETE FROM sessions WHERE jeton = ?').run(hacher(req.jeton));
-  res.clearCookie('kp_session', { path: '/' });
+  res.clearCookie(COOKIE, { path: '/', secure: COOKIE_SECURE });
   res.json({ ok: true });
 });
 
@@ -93,6 +119,7 @@ app.put('/api/agences/:id', exigerSession, (req, res) => {
   if (!ID_RE.test(id)) return res.status(400).json({ erreur: 'Identifiant invalide.' });
   const fiche = req.body;
   if (!fiche || typeof fiche !== 'object' || Array.isArray(fiche)) return res.status(400).json({ erreur: 'Fiche invalide.' });
+  if (JSON.stringify(fiche).length > 500000) return res.status(413).json({ erreur: 'Fiche trop volumineuse.' });
   fiche.id = id;
   fiche.updated = Date.now();
   fiche.modifiePar = req.utilisateur;
@@ -137,6 +164,7 @@ app.get('/api/agences/:id/documents', exigerSession, (req, res) => {
 
 app.post('/api/agences/:id/documents', exigerSession, (req, res, next) => {
   if (!ID_RE.test(req.params.id)) return res.status(400).json({ erreur: 'Identifiant invalide.' });
+  if (!db.prepare('SELECT 1 FROM agences WHERE id = ?').get(req.params.id)) return res.status(404).json({ erreur: 'Enregistrez la fiche avant de joindre des pièces.' });
   upload.single('fichier')(req, res, (err) => {
     if (err) return res.status(400).json({ erreur: err.code === 'LIMIT_FILE_SIZE' ? `Fichier trop lourd (${MAX_FILE_MB} Mo au plus).` : 'Envoi refusé.' });
     if (!req.file) return res.status(400).json({ erreur: 'Formats acceptés : PDF, JPEG, PNG, WebP.' });
@@ -163,7 +191,9 @@ app.get('/api/documents/:docId', exigerSession, (req, res) => {
   const d = db.prepare('SELECT * FROM documents WHERE id = ?').get(req.params.docId);
   if (!d) return res.status(404).json({ erreur: 'Document introuvable.' });
   res.set('Content-Type', d.type);
-  res.set('Content-Disposition', `inline; filename*=UTF-8''${encodeURIComponent(d.nom)}`);
+  // Le document est affiché isolé : aucun script qu'il contiendrait ne peut s'exécuter avec la session.
+  res.set('Content-Security-Policy', "sandbox; default-src 'none'; img-src 'self'; style-src 'unsafe-inline'; object-src 'self'");
+  res.set('Content-Disposition', `inline; filename*=UTF-8''${encodeURIComponent(d.nom).replace(/['()*]/g, (c) => '%' + c.charCodeAt(0).toString(16).toUpperCase())}`);
   res.sendFile(path.join(UPLOAD_DIR, d.fichier));
 });
 
@@ -177,10 +207,17 @@ app.delete('/api/documents/:docId', exigerSession, (req, res) => {
 });
 
 // ---- Sauvegarde : une archive ZIP de la base et de tous les documents ----
+let sauvegardeEnCours = false;
 app.get('/api/sauvegarde', async (req, res) => {
   const auth = req.get('authorization') || '';
-  const parJeton = BACKUP_TOKEN && auth.startsWith('Bearer ') && egal(auth.slice(7), BACKUP_TOKEN);
-  if (!parJeton && !req.utilisateur) return res.status(401).json({ erreur: 'Non autorisé.' });
+  const parJeton = BACKUP_TOKEN.length >= 32 && auth.startsWith('Bearer ') && egal(auth.slice(7), BACKUP_TOKEN);
+  if (!parJeton && !req.utilisateur) {
+    if (auth) console.warn(`sauvegarde refusée ip=${req.ip}`);
+    return res.status(401).json({ erreur: 'Non autorisé.' });
+  }
+  if (sauvegardeEnCours) return res.status(429).json({ erreur: 'Une sauvegarde est déjà en cours.' });
+  sauvegardeEnCours = true;
+  res.on('close', () => { sauvegardeEnCours = false; });
   const tmp = path.join(DATA_DIR, `copie-${Date.now()}.sqlite`);
   try {
     await db.backup(tmp);
@@ -205,8 +242,16 @@ app.get('/api/sauvegarde', async (req, res) => {
 });
 
 app.use('/api', (req, res) => res.status(404).json({ erreur: 'Introuvable.' }));
+// Ne renvoie jamais le détail technique d'une erreur au navigateur.
+app.use((err, req, res, next) => {
+  if (err.type === 'entity.parse.failed' || err.type === 'entity.too.large') return res.status(400).json({ erreur: 'Requête invalide.' });
+  console.error(err);
+  res.status(500).json({ erreur: 'Erreur du serveur.' });
+});
 
 if (require.main === module) {
+  if (BACKUP_TOKEN.length < 32) console.warn('BACKUP_TOKEN absent ou trop court : la sauvegarde automatique est désactivée.');
+  if (!COOKIE_SECURE) console.warn('COOKIE_SECURE=false : à utiliser seulement en essai local.');
   app.listen(PORT, '127.0.0.1', () => console.log(`Fiches agences KangaPlace : http://127.0.0.1:${PORT}`));
 }
 module.exports = { app, db };
@@ -230,9 +275,9 @@ function ouvrirBase(fichier) {
 }
 
 function lireSession(req, res, next) {
-  const cookie = (req.get('cookie') || '').split(';').map((c) => c.trim()).find((c) => c.startsWith('kp_session='));
+  const cookie = (req.get('cookie') || '').split(';').map((c) => c.trim()).find((c) => c.startsWith(COOKIE + '='));
   if (cookie) {
-    const jeton = cookie.slice('kp_session='.length);
+    const jeton = cookie.slice(COOKIE.length + 1);
     const s = db.prepare('SELECT utilisateur, expire FROM sessions WHERE jeton = ?').get(hacher(jeton));
     if (s && s.expire > Date.now()) { req.utilisateur = s.utilisateur; req.jeton = jeton; }
   }
@@ -248,7 +293,9 @@ function exigerSession(req, res, next) {
 function verifierOrigine(req, res, next) {
   if (['GET', 'HEAD', 'OPTIONS'].includes(req.method)) return next();
   const origine = req.get('origin');
-  if (origine && new URL(origine).host !== req.get('host')) return res.status(403).json({ erreur: 'Origine refusée.' });
+  let hote = null;
+  try { hote = origine ? new URL(origine).host : null; } catch { hote = '?'; }
+  if (origine && hote !== req.get('host')) return res.status(403).json({ erreur: 'Origine refusée.' });
   next();
 }
 

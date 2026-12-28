@@ -8,7 +8,7 @@ const bcrypt = require('bcryptjs');
 
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'kp-fiches-'));
 process.env.DATA_DIR = tmp;
-process.env.BACKUP_TOKEN = 'jeton-de-test-0123456789';
+process.env.BACKUP_TOKEN = require('crypto').randomBytes(32).toString('hex');
 process.env.COOKIE_SECURE = 'false';
 const { app, db } = require('../server.js');
 
@@ -22,6 +22,12 @@ const { app, db } = require('../server.js');
 
     r = await fetch(base + '/api/connexion', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ utilisateur: 'equipe', motDePasse: 'faux' }) });
     assert.strictEqual(r.status, 401, 'mauvais mot de passe refusé');
+
+    for (let i = 0; i < 9; i++) await fetch(base + '/api/connexion', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ utilisateur: 'cible', motDePasse: 'x' + i }) });
+    r = await fetch(base + '/api/connexion', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ utilisateur: 'cible', motDePasse: 'y' }) });
+    assert.strictEqual(r.status, 429, 'blocage après 10 essais');
+    // l'adresse de test est bloquée aussi : on remet le compteur à zéro pour la suite
+    require('../server.js').app.locals.reinitialiser?.();
 
     r = await fetch(base + '/api/connexion', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ utilisateur: 'Equipe', motDePasse: 'motdepasse-test' }) });
     assert.strictEqual(r.status, 200, 'connexion');
@@ -39,6 +45,18 @@ const { app, db } = require('../server.js');
     const liste = await r.json();
     assert.strictEqual(liste.length, 1); assert.strictEqual(liste[0].nom, 'Trans Kasaï'); assert.strictEqual(liste[0].modifiePar, 'equipe');
 
+    const orphelin = new FormData();
+    orphelin.append('piece', 'pid');
+    orphelin.append('fichier', new Blob([Buffer.from('%PDF-1.4\n')], { type: 'application/pdf' }), 'x.pdf');
+    r = await fetch(`${base}/api/agences/inexistante-0001/documents`, { method: 'POST', headers: h, body: orphelin });
+    assert.strictEqual(r.status, 404, 'pièce refusée pour une fiche inexistante');
+
+    r = await fetch(`${base}/api/agences/${id}`, { method: 'PUT', headers: { ...h, 'Content-Type': 'application/json', Origin: 'null' }, body: '{}' });
+    assert.strictEqual(r.status, 403, 'origine « null » refusée sans plantage');
+
+    r = await fetch(`${base}/api/agences/${id}`, { method: 'PUT', headers: { ...h, 'Content-Type': 'application/json' }, body: '{mauvais json' });
+    assert.strictEqual(r.status, 400, 'JSON invalide refusé proprement');
+
     const fd = new FormData();
     fd.append('piece', 'pid');
     fd.append('fichier', new Blob([Buffer.from('%PDF-1.4\n% test\n')], { type: 'application/pdf' }), 'carte-identite.pdf');
@@ -55,7 +73,9 @@ const { app, db } = require('../server.js');
     r = await fetch(`${base}/api/documents/${doc.id}`);
     assert.strictEqual(r.status, 401, 'document sans connexion refusé');
     r = await fetch(`${base}/api/documents/${doc.id}`, { headers: h });
+    assert.ok(r.headers.get('content-security-policy').startsWith('sandbox'), 'document isolé (CSP sandbox)');
     assert.ok((await r.text()).startsWith('%PDF'), 'lecture du document');
+    assert.strictEqual(r.headers.get('cache-control'), 'no-store', 'pas de mise en cache des données');
 
     r = await fetch(base + '/api/sauvegarde');
     assert.strictEqual(r.status, 401, 'sauvegarde sans jeton refusée');
@@ -75,4 +95,4 @@ const { app, db } = require('../server.js');
 
     console.log('Tous les tests sont passés.');
   } finally { srv.close(); }
-})().catch((e) => { console.error('ÉCHEC :', e.message); process.exit(1); });
+})().catch((e) => { console.error('ÉCHEC :', e.stack); process.exit(1); });

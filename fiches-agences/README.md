@@ -90,12 +90,11 @@ sudo systemctl start kangaplace-fiches
 
 ## 3. Sécurité
 
-Les fiches contiennent des données personnelles : numéros de pièce d'identité, téléphones, numéros Mobile Money.
+Lisez `SECURITE.md` : résultat de l'audit, réglages du pare-feu et de SSH, fail2ban, et le script `deploiement/audit-vps.sh` à lancer sur le VPS. En bref :
 
 - Gardez `jeton.txt` et `.env` secrets. Le jeton permet de télécharger toute la base. Si vous pensez qu'il a fuité, changez-le dans `.env`, redémarrez le service et mettez la nouvelle valeur dans `jeton.txt`.
 - Chiffrez le disque de l'ordinateur qui reçoit les sauvegardes (BitLocker sous Windows, FileVault sur Mac).
-- Après 10 essais de mot de passe erronés, la connexion est bloquée 15 minutes pour cette adresse.
-- Seuls les PDF, JPEG, PNG et WebP sont acceptés, avec une vérification du contenu réel du fichier.
+- N'ouvrez jamais le port 3000 dans le pare-feu.
 
 ## 4. Développement
 
