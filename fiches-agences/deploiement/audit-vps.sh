@@ -118,7 +118,7 @@ if [ -d "$DATA_DIR" ]; then
   [ "$P" = "700" ] && ok "Dossier des données protégé (700)" || bad "Dossier des données en $P : sudo chmod 700 $DATA_DIR"
   W=$(find "$DATA_DIR" -perm -o+r 2>/dev/null | head -3)
   [ -z "$W" ] && ok "Aucun fichier de données lisible par tous" || warn "Fichiers lisibles par tous, par ex. : $W"
-  C=0; for f in $(find "$DATA_DIR/documents" -type f 2>/dev/null); do [ "$(head -c 4 "$f")" = "KPE1" ] || C=$((C+1)); done
+  C=0; while IFS= read -r -d '' f; do [ "$(head -c 4 "$f")" = "KPE1" ] || C=$((C+1)); done < <(find "$DATA_DIR/documents" -type f -print0 2>/dev/null)
   [ "$C" -eq 0 ] && ok "Tous les documents sont chiffrés" || bad "$C fichier(s) non chiffré(s) dans $DATA_DIR/documents"
   if systemctl is-enabled --quiet kangaplace-fiches-sauvegarde.timer 2>/dev/null; then ok "Sauvegarde de nuit planifiée"
   else bad "Sauvegarde de nuit non planifiée : sudo systemctl enable --now kangaplace-fiches-sauvegarde.timer"; fi
