@@ -38,7 +38,7 @@ Le test automatique vérifie ces points : rôles refusés, rien de lisible dans 
 - **Codes TOTP** (RFC 6238), compatibles avec Google Authenticator, Microsoft Authenticator et Aegis. Code vérifié contre les valeurs de test officielles.
 - **Connexion en deux étapes :** aucune session n'est ouverte avant le code. L'étape du code expire après 5 minutes et tombe après 5 codes erronés. Les échecs comptent dans le blocage par adresse et par identifiant, et fail2ban les voit.
 - **Un code ne sert qu'une fois,** même dans sa fenêtre de 30 secondes.
-- **Obligatoire par défaut :** tant qu'elle n'est pas activée, la session ne donne accès qu'à sa mise en place, ni fiche, ni document, ni sauvegarde. Les sessions ouvertes avant son activation sont fermées.
+- **Obligatoire pour les administrateurs** (réglage par défaut `DOUBLE_AUTH=admin`), facultative pour les éditeurs et les lecteurs. Pour un administrateur, tant qu'elle n'est pas activée, la session ne donne accès qu'à sa mise en place, ni fiche, ni document, ni sauvegarde. Les sessions ouvertes avant son activation sont fermées.
 - **Secret chiffré** avec la clé de l'application. 10 codes de secours à usage unique, stockés sous forme d'empreinte qu'on ne peut pas inverser sans la clé.
 - **Désactivation par l'utilisateur :** il faut le mot de passe et un code. L'administrateur peut retirer celle d'un collègue (téléphone perdu), ce qui ferme ses sessions. Tout est journalisé.
 
@@ -124,3 +124,4 @@ sudo fail2ban-client status kangaplace
 - **Perte de la clé = perte des données.** Gardez-en deux copies hors du VPS, jamais à côté des sauvegardes.
 - **Le dossier remis en clair** par `dechiffrer-sauvegarde.js` sur votre ordinateur n'est plus protégé : effacez-le après usage, et chiffrez le disque de l'ordinateur (BitLocker ou FileVault).
 - **Une seule copie hors du VPS.** Si votre ordinateur est perdu le même mois que le VPS, tout est perdu. Une deuxième copie, sur un disque externe chiffré une fois par semaine, réduit ce risque.
+- **Éditeurs et lecteurs sans double authentification (votre choix).** Ils voient les pièces d'identité et les numéros Mobile Money avec leur seul mot de passe. Si l'un d'eux se fait voler le sien, les fiches sont lisibles, et modifiables pour un éditeur. Ils ne peuvent toutefois rien supprimer, ni gérer les comptes, ni télécharger la sauvegarde. Demandez-leur des mots de passe longs et propres à KangaPlace, ou passez à `DOUBLE_AUTH=tous`.

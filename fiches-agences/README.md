@@ -4,7 +4,7 @@ Application web interne pour inscrire les agences de transport partenaires : une
 
 - Les fiches sont dans une base SQLite. Les documents sont enregistrés sur le disque du VPS.
 - Fiches et documents sont **chiffrés** (AES-256-GCM) avant d'être écrits sur le disque.
-- L'accès est protégé par mot de passe **et double authentification** : un code à 6 chiffres d'une application sur téléphone (voir plus bas).
+- L'accès est protégé par mot de passe. Les administrateurs ont en plus une **double authentification** obligatoire : un code à 6 chiffres d'une application sur téléphone (voir plus bas). Les éditeurs et lecteurs peuvent l'activer s'ils le souhaitent.
 - Trois rôles :
 
 | Rôle | Peut |
@@ -64,11 +64,13 @@ Les comptes créés avant l'ajout des rôles deviennent administrateurs. Changez
 
 ### La double authentification
 
-À sa première connexion, chaque collègue doit la mettre en place avant de voir les fiches (réglage `DOUBLE_AUTH=tous` dans `.env`) :
+Elle est obligatoire pour les **administrateurs** (réglage `DOUBLE_AUTH=admin` dans `.env`, par défaut). À sa première connexion, un administrateur doit la mettre en place avant de voir les fiches. Un compte qui devient administrateur doit la mettre en place aussitôt. Les éditeurs et les lecteurs se connectent avec leur seul mot de passe, mais peuvent l'activer dans **Ma sécurité**. Pour l'exiger de tous, mettez `DOUBLE_AUTH=tous`.
 
-1. Il installe sur son téléphone Google Authenticator, Microsoft Authenticator ou Aegis.
-2. Il scanne le QR code affiché, puis tape le code à 6 chiffres.
-3. Il note sur papier ses **10 codes de secours**. Chacun permet une connexion si le téléphone est perdu ou en panne.
+Mise en place :
+
+1. Installer sur le téléphone Google Authenticator, Microsoft Authenticator ou Aegis.
+2. Scanner le QR code affiché, puis taper le code à 6 chiffres.
+3. Noter sur papier les **10 codes de secours**. Chacun permet une connexion si le téléphone est perdu ou en panne.
 
 Ensuite, chaque connexion demande le mot de passe puis le code de l'application. Le bouton **Ma sécurité** permet de générer de nouveaux codes de secours ou de changer de téléphone.
 

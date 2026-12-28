@@ -145,8 +145,30 @@ const json = { 'Content-Type': 'application/json' };
     r = await appel('DELETE', '/api/utilisateurs/marc', admin);
     assert.strictEqual(r.status, 400, 'impossible de supprimer son propre compte');
 
-    const editeur = await connexion('paul', 'motdepasse-paul');
-    const lecteur = await connexion('lea', 'motdepasse-lea');
+    // Réglage par défaut : 2FA obligatoire pour les administrateurs seulement.
+    r = await appel('POST', '/api/connexion', {}, { utilisateur: 'paul', motDePasse: 'motdepasse-paul' });
+    assert.notStrictEqual((await r.json()).etape, 'code', 'éditeur sans 2FA : mot de passe seul');
+    const editeur = cookieDe(r);
+    r = await appel('GET', '/api/agences', editeur);
+    assert.strictEqual(r.status, 200, 'éditeur sans 2FA : accès direct');
+    r = await appel('POST', '/api/connexion', {}, { utilisateur: 'lea', motDePasse: 'motdepasse-lea' });
+    const lecteur = cookieDe(r);
+    r = await appel('GET', '/api/moi', lecteur);
+    const moiLea = await r.json();
+    assert.strictEqual(moiLea.doitActiver, false, 'lecteur : 2FA non exigée');
+    assert.strictEqual(moiLea.obligatoire, false);
+    await activer2fa('lea', lecteur);
+    r = await appel('GET', '/api/agences', lecteur);
+    assert.strictEqual(r.status, 200, 'lecteur avec 2FA volontaire : accès');
+
+    // Passer administrateur rend la 2FA obligatoire tout de suite.
+    r = await appel('PUT', '/api/utilisateurs/paul', admin, { role: 'admin' });
+    assert.strictEqual(r.status, 200);
+    r = await appel('GET', '/api/agences', editeur);
+    assert.strictEqual(r.status, 403, 'nouvel administrateur sans 2FA : session limitée');
+    r = await appel('PUT', '/api/utilisateurs/paul', admin, { role: 'editeur' });
+    r = await appel('GET', '/api/agences', editeur);
+    assert.strictEqual(r.status, 200, 'redevenu éditeur : accès rétabli');
     r = await appel('GET', '/api/moi', editeur);
     assert.strictEqual((await r.json()).role, 'editeur');
     r = await appel('GET', '/api/utilisateurs', editeur);
@@ -154,7 +176,7 @@ const json = { 'Content-Type': 'application/json' };
     r = await appel('POST', '/api/utilisateurs/lea/2fa-reinitialiser', editeur, {});
     assert.strictEqual(r.status, 403, 'un éditeur ne retire pas la 2FA d’un autre');
     r = await appel('GET', '/api/utilisateurs', admin);
-    assert.ok((await r.json()).every((u) => u.deuxFacteurs === 1), 'chaque compte a la 2FA');
+    assert.deepStrictEqual(Object.fromEntries((await r.json()).map((u) => [u.nom, u.deuxFacteurs])), { lea: 1, marc: 1, paul: 0 }, 'état 2FA de chaque compte');
 
     const id = 'test-agence-0001';
     r = await appel('PUT', `/api/agences/${id}`, lecteur, { nom: 'X' });
@@ -245,15 +267,16 @@ const json = { 'Content-Type': 'application/json' };
     db.prepare("UPDATE utilisateurs SET totp_compteur = -1 WHERE nom = 'lea'").run();
     r = await appel('POST', '/api/2fa/desactiver', lecteur, { motDePasse: 'motdepasse-lea', code: totp.codePour(secrets.lea, totp.compteurActuel()) });
     assert.strictEqual(r.status, 200, 'désactivation de sa propre 2FA');
-    assert.strictEqual((await r.json()).doitActiver, true, 'obligatoire : elle est redemandée');
+    assert.strictEqual((await r.json()).doitActiver, false, 'lecteur : pas redemandée');
     r = await appel('GET', '/api/agences', lecteur);
-    assert.strictEqual(r.status, 403, 'session limitée tant que la 2FA n’est pas remise');
+    assert.strictEqual(r.status, 200, 'lecteur sans 2FA : accès conservé');
+    await activer2fa('paul', editeur);
     r = await appel('POST', '/api/utilisateurs/paul/2fa-reinitialiser', admin, {});
     assert.strictEqual(r.status, 200, 'l’administrateur retire la 2FA de paul (téléphone perdu)');
     r = await appel('GET', '/api/agences', editeur);
     assert.strictEqual(r.status, 401, 'les sessions de paul sont fermées');
     r = await appel('POST', '/api/connexion', {}, { utilisateur: 'paul', motDePasse: 'motdepasse-paul' });
-    assert.notStrictEqual((await r.json()).etape, 'code', 'paul se reconnecte sans code, puis doit remettre la 2FA');
+    assert.notStrictEqual((await r.json()).etape, 'code', 'paul se reconnecte sans code');
     const editeur2 = await connexion('paul', 'motdepasse-paul');
 
     // --- Suppression ---

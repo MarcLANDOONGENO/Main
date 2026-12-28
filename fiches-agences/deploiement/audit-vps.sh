@@ -108,7 +108,7 @@ if [ -f "$APP_DIR/.env" ]; then
   [ ${#T} -ge 32 ] && ok "Jeton de sauvegarde défini (${#T} caractères)" || bad "BACKUP_TOKEN absent ou trop court"
   grep -Eq '^COOKIE_SECURE=false' "$APP_DIR/.env" && bad "COOKIE_SECURE=false en production"
   K=$(grep -E '^CHIFFREMENT_CLE=' "$APP_DIR/.env" | cut -d= -f2- | tr -d '"'"'"' ')
-  grep -Eq '^DOUBLE_AUTH=facultatif' "$APP_DIR/.env" && warn "Double authentification facultative : DOUBLE_AUTH=tous est recommandé"
+  grep -Eq '^DOUBLE_AUTH=facultatif' "$APP_DIR/.env" && bad "Double authentification facultative, même pour les administrateurs : mettez DOUBLE_AUTH=admin ou tous"
   [ ${#K} -eq 64 ] && ok "Clé de chiffrement définie (sa valeur n'est pas affichée)" || bad "CHIFFREMENT_CLE absente ou invalide"
 else
   bad "$APP_DIR/.env introuvable"

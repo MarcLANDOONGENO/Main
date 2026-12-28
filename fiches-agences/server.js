@@ -33,8 +33,9 @@ const ID_RE = /^[A-Za-z0-9-]{8,64}$/;
 const PIECE_RE = /^[a-z]{2,20}$/;
 const ROLES = ['admin', 'editeur', 'lecteur'];
 const NOM_RE = /^[a-z0-9._-]{3,40}$/;
-// Double authentification : « tous » (par défaut), « admin » (administrateurs seulement) ou « facultatif ».
-const DOUBLE_AUTH = ['tous', 'admin', 'facultatif'].includes(process.env.DOUBLE_AUTH) ? process.env.DOUBLE_AUTH : 'tous';
+// Double authentification : « admin » (obligatoire pour les administrateurs, facultative pour les autres : par défaut),
+// « tous » (obligatoire pour tous) ou « facultatif ».
+const DOUBLE_AUTH = ['tous', 'admin', 'facultatif'].includes(process.env.DOUBLE_AUTH) ? process.env.DOUBLE_AUTH : 'admin';
 
 // Clé de chiffrement des fiches et des documents (obligatoire). Sans elle, les données sont illisibles.
 let CLE;
